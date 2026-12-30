@@ -21,10 +21,19 @@ Pictures should be 480x800 BMPs with 1 or 2 bits per pixel. Needs Settings > Dis
 ## Also
 Falling asleep is quicker with many pictures, and pressing power while it is still falling asleep wakes it again.
 
-## Build and install
+## Install
+Only for the **Xteink X4 Classic**.
+1. Download `crosspoint-2.1.0-manga-x4c.bin` from [Releases](../../releases) and copy it to the SD card.
+2. On the reader: Settings > System > SD Card Firmware Update, and choose the file.
+
+Keep an official CrossPoint file (`crosspoint-...-x4c.bin`) on the card for going back. The reader's own update check still looks at the official
+CrossPoint releases: installing an update from there replaces this fork.
+
+## Build it yourself
 ```
 git clone --recurse-submodules <this repository>
 pio run -e x4c-gh_release
 ```
-Copy `.pio/build/x4c-gh_release/firmware.bin` to the SD card, then Settings > System > SD Card Firmware Update. Keep an official CrossPoint
-file on the card for going back. The new menus are in English only.
+The result is `.pio/build/x4c-gh_release/firmware.bin`. The new menus are in English only.
+
+The code is MIT like CrossPoint's; a finished firmware file is GPLv3 as a whole because it contains wolfSSL (see `LICENSE` in the release).
