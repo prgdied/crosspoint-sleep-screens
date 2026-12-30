@@ -1,11 +1,15 @@
 # CrossPoint Reader
 
-> **Unofficial fork** of [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) 2.1.0 for people who read manga on it.
+> **Unofficial fork** of [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) 2.1.0: sleep screens expanded, plus a manga menu.
 
-## Manga menu
+<table><tr>
+<td align="center"><img src="docs/images/fork/print-hokusai-1.png" width="175" alt="The Great Wave"></td>
+<td align="center"><img src="docs/images/fork/print-hiroshige-2.png" width="175" alt="A cat at a window"></td>
+<td align="center"><img src="docs/images/fork/print-hokusai-3.png" width="175" alt="Cranes in the snow"></td>
+<td align="center"><img src="docs/images/fork/print-hiroshige-1.png" width="175" alt="An eagle over the bay"></td>
+</tr></table>
 
-Confirm in a manga (`.xtc` / `.xtch`) opens a real menu instead of only the chapter list: bookmarks, screenshots with all four grays, Go to %,
-and **Create sleep screen**, which turns the page you are looking at into a sleep picture. Too dark? "Lighter" brings up the shadows.
+Your reader spends most of its day asleep, so it may as well look good. These four and four more are [included](sleep-screens), ready to copy to the card.
 
 ## Sleep pictures: you choose what shows up
 
@@ -19,7 +23,6 @@ them by series and lets you pick, without moving or deleting a single file.
 </tr></table>
 
 <table><tr>
-<td align="center" valign="top"><img src="docs/images/fork/manga-menu.png" width="230" alt="The menu inside a manga"><br><sub>The menu inside a manga</sub></td>
 <td align="center" valign="top"><img src="docs/images/fork/sleep-saved.png" width="230" alt="Pages you saved yourself"><br><sub>Pages you saved yourself</sub></td>
 <td align="center" valign="top"><img src="docs/images/fork/sleep-timer.png" width="230" alt="A new picture while it sleeps"><br><sub>A new picture while it sleeps</sub></td>
 </tr></table>
@@ -31,7 +34,16 @@ them by series and lets you pick, without moving or deleting a single file.
 | While asleep | the picture stays | can change every 5 seconds to 1 day (off by default) |
 | Power pressed too early | wait until it is asleep | it wakes up again right away |
 
-<sub>The menus are drawn by the firmware's own code, on a computer. The series in them are made up.</sub>
+## Manga menu
+
+Confirm in a manga (`.xtc` / `.xtch`) opens a real menu instead of only the chapter list: bookmarks, screenshots with all four grays, Go to %,
+and **Create sleep screen**, which turns the page you are looking at into a sleep picture. Too dark? "Lighter" brings up the shadows.
+
+<table><tr>
+<td align="center" valign="top"><img src="docs/images/fork/manga-menu.png" width="230" alt="The menu inside a manga"><br><sub>The menu inside a manga</sub></td>
+</tr></table>
+
+<sub>The menus are drawn by the firmware's own code, on a computer. The series in them are made up. The prints are by Hokusai and Hiroshige, in the public domain, shown in the four grays the reader gets.</sub>
 
 Built and used on the **Xteink X4 Classic** only. Unofficial: please don't report problems with it to the CrossPoint project.
 **[Download](../../releases)** · **[Convert and send your manga](manga-tool)** · **[All details, file names, how to install](FORK.md)**
