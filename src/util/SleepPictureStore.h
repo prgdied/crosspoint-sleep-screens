@@ -35,7 +35,11 @@ class SleepPictureScan {
 };
 bool saveSleepPictures(const sleeppics::All& all);
 // One of the pictures that are on, all equally likely; an EPUB stands for its cover. "" if nothing is on.
-std::string pickSleepPicture(const sleeppics::All& all);
+// notThis: not this one, unless it is the only one.
+std::string pickSleepPicture(const sleeppics::All& all, const std::string& notThis = "");
+// The one on the screen now, so the next one is another.
+void rememberSleepPicture(const std::string& path);
+std::string lastSleepPicture();
 // Reading a thousand file names takes seconds, so the pictures for the next 100 sleeps are picked at once and kept in a file.
 void fillSleepQueue(const sleeppics::All& all);
 std::string takeFromSleepQueue(size_t& left);  // "" if it is empty

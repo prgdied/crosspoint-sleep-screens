@@ -908,11 +908,11 @@ void SleepActivity::renderCustomSleepScreen() const {
   // /sleep.bmp on the SD root takes priority over both custom sleep directories.
   if (renderCustomSleepBmp("/sleep.bmp")) return;
 
-  // One of the pictures and ebook covers that are on in "Sleep pictures", all equally likely every time, so the same one
-  // can come twice in a row. They are picked 100 at a time, so this shows at once.
+  // One of the pictures and ebook covers that are on in "Sleep pictures", all equally likely, but never the same one
+  // twice in a row. They are picked 100 at a time, so this shows at once.
   const bool crop = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
   const auto coverOf = [&](const std::string& book) { return sleepBookCover(book, crop, useOriginalCoverThresholds(renderer)); };
-  const auto draw = [&](const std::string& path) {
+  const auto drawFile = [&](const std::string& path) {
     if (path.empty()) return false;
     if (!FsHelpers::hasEpubExtension(path)) return renderCustomSleepBmp(path);
     const std::string cover = coverOf(path);
@@ -921,6 +921,12 @@ void SleepActivity::renderCustomSleepScreen() const {
     Bitmap bitmap(file);
     if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
     renderBitmapSleepScreen(bitmap);
+    return true;
+  };
+
+  const auto draw = [&](const std::string& path) {
+    if (!drawFile(path)) return false;
+    rememberSleepPicture(path);
     return true;
   };
 
@@ -942,7 +948,7 @@ void SleepActivity::renderCustomSleepScreen() const {
     if (shown) return;
   }
   for (int attempt = 0; attempt < 5 && !shown; ++attempt) {
-    const std::string path = pickSleepPicture(all);
+    const std::string path = pickSleepPicture(all, lastSleepPicture());
     if (path.empty()) break;
     shown = draw(path);
   }

@@ -14,6 +14,7 @@
 namespace {
 constexpr const char* ROOTS[] = {"/.sleep", "/sleep"};
 constexpr char LIST[] = "/.crosspoint/sleep-list.txt";   // see loadSleepPicturesFromList()
+constexpr char LAST[] = "/.crosspoint/sleep-last.txt";   // the path of the picture shown last
 constexpr char QUEUE[] = "/.crosspoint/sleep-next.txt";  // one path per line, the last one is next
 constexpr size_t QUEUE_LEN = 100;
 constexpr size_t NAME_LEN = 256;
@@ -204,13 +205,34 @@ std::string sleepPicturePath(const sleeppics::Pool& pool, const sleeppics::Pictu
   return path + pool.name(picture);
 }
 
-std::string pickSleepPicture(const sleeppics::All& all) {
+std::string pickSleepPicture(const sleeppics::All& all, const std::string& notThis) {
   const size_t total = all.picturesOn();
   if (total == 0) return "";
-  const sleeppics::Pool* pool = nullptr;
-  const auto* picture = all.onAt(static_cast<size_t>(random(static_cast<long>(total))), pool);
-  if (!picture) return "";
-  return picture->root == sleeppics::EPUB ? std::string(pool->name(*picture)) : sleepPicturePath(*pool, *picture);
+  const auto pathAt = [&all](const size_t at) -> std::string {
+    const sleeppics::Pool* pool = nullptr;
+    const auto* picture = all.onAt(at, pool);
+    if (!picture) return "";
+    return picture->root == sleeppics::EPUB ? std::string(pool->name(*picture)) : sleepPicturePath(*pool, *picture);
+  };
+  const size_t at = static_cast<size_t>(random(static_cast<long>(total)));
+  std::string path = pathAt(at);
+  // Any of the others, again all equally likely.
+  if (path == notThis && total > 1) path = pathAt((at + 1 + static_cast<size_t>(random(static_cast<long>(total - 1)))) % total);
+  return path;
+}
+
+std::string lastSleepPicture() {
+  std::string path;
+  if (Storage.exists(LAST)) Storage.readFileToString("SPIC", LAST, 1024, path);
+  return path;
+}
+
+void rememberSleepPicture(const std::string& path) {
+  if (path == lastSleepPicture()) return;
+  HalFile file;
+  if (!Storage.openFileForWrite("SPIC", LAST, file)) return;
+  file.write(path.data(), path.size());
+  file.close();
 }
 
 static void writeQueue(const std::string& text) {
@@ -228,9 +250,9 @@ void forgetSleepQueue() {
 }
 
 void fillSleepQueue(const sleeppics::All& all) {
-  std::string text;
+  std::string text, path;
   for (size_t i = 0; i < QUEUE_LEN; ++i) {
-    const std::string path = pickSleepPicture(all);
+    path = pickSleepPicture(all, path);
     if (path.empty()) break;
     text += path + "\n";
   }
@@ -242,10 +264,19 @@ std::string takeFromSleepQueue(size_t& left) {
   std::string text;
   if (!Storage.exists(QUEUE) || !Storage.readFileToString("SPIC", QUEUE, QUEUE_LEN * 600, text)) return "";
   while (!text.empty() && text.back() == '\n') text.pop_back();
-  const size_t line = text.rfind('\n');
-  const size_t at = line == std::string::npos ? 0 : line + 1;
-  const std::string path = text.substr(at);
+  const auto lastLine = [&text] {
+    const size_t line = text.rfind('\n');
+    return line == std::string::npos ? 0 : line + 1;
+  };
+  size_t at = lastLine();
+  std::string path = text.substr(at);
   text.resize(at);
+  if (at > 0 && path == lastSleepPicture()) {  // this list was made before that one was shown: take the next
+    text.pop_back();
+    at = lastLine();
+    path = text.substr(at);
+    text.resize(at);
+  }
   left = static_cast<size_t>(std::count(text.begin(), text.end(), '\n'));
   writeQueue(text);
   return path;
