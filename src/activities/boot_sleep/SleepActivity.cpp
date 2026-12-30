@@ -935,19 +935,19 @@ void SleepActivity::renderCustomSleepScreen() const {
     return;
   }
 
-  sleeppics::Pool manga, ebooks;
+  sleeppics::All all;
   // With a picture on screen the button may interrupt this: there are a few left for next time.
-  if (!loadSleepPictures(manga, ebooks, shown ? wakeRequested : nullptr)) {
+  if (!loadSleepPictures(all, shown ? wakeRequested : nullptr)) {
     pictureShown = shown;
     if (shown) return;
   }
   for (int attempt = 0; attempt < 5 && !shown; ++attempt) {
-    const std::string path = pickSleepPicture(manga, ebooks);
+    const std::string path = pickSleepPicture(all);
     if (path.empty()) break;
     shown = draw(path);
   }
   pictureShown = shown;
-  if (shown) return fillSleepQueue(manga, ebooks);
+  if (shown) return fillSleepQueue(all);
 
   renderDefaultSleepScreen();
 }

@@ -9,12 +9,12 @@ inline constexpr char SLEEP_PICTURE_CHOICES[] = "/.crosspoint/sleep-pictures.txt
 
 // Ebook covers come from the EPUBs in the Library's list as it is; nothing is rebuilt here.
 // stop: asked now and then; true gives up, and the result is false.
-bool loadSleepPictures(sleeppics::Pool& manga, sleeppics::Pool& ebooks, bool (*stop)() = nullptr);
-bool saveSleepPictures(const sleeppics::Pool& manga, const sleeppics::Pool& ebooks);
+bool loadSleepPictures(sleeppics::All& all, bool (*stop)() = nullptr);
+bool saveSleepPictures(const sleeppics::All& all);
 // One of the pictures that are on, all equally likely; an EPUB stands for its cover. "" if nothing is on.
-std::string pickSleepPicture(const sleeppics::Pool& manga, const sleeppics::Pool& ebooks);
+std::string pickSleepPicture(const sleeppics::All& all);
 // Reading a thousand file names takes seconds, so the pictures for the next 100 sleeps are picked at once and kept in a file.
-void fillSleepQueue(const sleeppics::Pool& manga, const sleeppics::Pool& ebooks);
+void fillSleepQueue(const sleeppics::All& all);
 std::string takeFromSleepQueue(size_t& left);  // "" if it is empty
 void forgetSleepQueue();                       // the choices or the pictures changed
 

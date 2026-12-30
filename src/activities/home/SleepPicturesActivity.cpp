@@ -24,6 +24,9 @@ using sleeppics::Rule;
 
 namespace {
 constexpr unsigned long HOLD_MS = 700;
+// The first page: the three kinds with a switch each, then these.
+constexpr int HIDDEN_ROW = 6, TIMER_ROW = 7, ALL_ON_ROW = 8, MAIN_ROWS = 10;
+constexpr int HIDDEN_CHOOSE_ROW = 3;  // on the Hidden page, after Off, On and Only
 constexpr size_t BLOCK = 25;           // covers per row on the Blocks page
 constexpr size_t BLOCKS_FROM = 60;     // more covers than this are shown in blocks first
 }  // namespace
@@ -42,7 +45,7 @@ void SleepPicturesActivity::onEnter() {
     library::BuildStats stats;
     library::buildLibraryIndex("/", stats, SETTINGS.libraryUseMetadata != 0);
   }
-  loadSleepPictures(manga, ebooks);
+  loadSleepPictures(all);
   if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM &&
       SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM) {
     unused = "Not in use: Settings > Sleep Screen is not Custom";
@@ -56,8 +59,9 @@ size_t SleepPicturesActivity::blockCount() const { return (end - begin + BLOCK -
 
 int SleepPicturesActivity::listCount() const {
   switch (page) {
-    case Page::Main: return 9;
+    case Page::Main: return MAIN_ROWS;
     case Page::SavedPage: return 2;
+    case Page::Hidden: return all.hidden.pictures.empty() ? HIDDEN_CHOOSE_ROW : HIDDEN_CHOOSE_ROW + 1;
     case Page::Timer: return static_cast<int>(SLEEP_ROTATE_COUNT);
     case Page::List: return static_cast<int>(listed.size());
     case Page::Series: return static_cast<int>(seriesRows.size());
@@ -72,20 +76,25 @@ int SleepPicturesActivity::listCount() const {
 void SleepPicturesActivity::describePage() {
   const char* const pick = purpose == Purpose::From ? "Select the first one" : "Select the last one";
   hint.clear();
-  if (page != Page::Main && page != Page::List && page != Page::Timer) title = pool().groups[group].name;
+  if (page != Page::Main && page != Page::List && page != Page::Timer && page != Page::Hidden) title = pool().groups[group].name;
   switch (page) {
     case Page::Main: {
       title = "Sleep pictures";
-      const size_t on = manga.picturesOn() + ebooks.picturesOn();
-      hint = !unused.empty() ? unused : std::to_string(on) + (on == 1 ? " picture" : " pictures") + " in the mix";
+      const size_t on = all.picturesOn();
+      const bool only = all.hiddenMode == sleeppics::HiddenMode::Only;
+      hint = !unused.empty() ? unused : (only ? "Only hidden files: " : "") + std::to_string(on) + (on == 1 ? " picture" : " pictures") + (only ? "" : " in the mix");
       break;
     }
+    case Page::Hidden:
+      title = "Hidden files";
+      hint = all.hidden.pictures.empty() ? "None yet: names starting with a dot, in /sleep" : "Names starting with a dot, and /.sleep";
+      break;
     case Page::Timer:
       title = "Change while asleep";
       hint = "Under 5 minutes uses a lot of battery";
       break;
     case Page::List:
-      title = kind == Kind::Ebooks ? "Ebooks" : kind == Kind::Saved ? "Saved pages" : "Manga";
+      title = kind == Kind::Ebooks ? "Ebooks" : kind == Kind::Saved ? "Saved pages" : kind == Kind::Hidden ? "Hidden files" : "Manga";
       listed.clear();
       for (size_t g = 0; g < pool().groups.size(); ++g) {
         const auto& series = pool().groups[g];
@@ -109,6 +118,7 @@ void SleepPicturesActivity::describePage() {
       seriesRows.clear();
       if (g.saved > g.begin) {
         seriesRows = {Row::All, Row::None, Row::Latest, Row::First, Row::Range, Row::Choose};
+        if (!pool().numbered(group)) seriesRows = {Row::All, Row::None, Row::Choose};
       }
       break;
     }
@@ -144,7 +154,7 @@ void SleepPicturesActivity::openPictures(const size_t from, const size_t to) {
 
 void SleepPicturesActivity::onBackButton() {
   if (back.empty()) {
-    fillSleepQueue(manga, ebooks);
+    fillSleepQueue(all);
     activityManager.goHome();
     return;
   }
@@ -163,7 +173,7 @@ void SleepPicturesActivity::onBackButton() {
 
 // After a choice: keep it even if the X4 goes to sleep right now. Call with the render lock held.
 void SleepPicturesActivity::changed() {
-  saveSleepPictures(manga, ebooks);
+  saveSleepPictures(all);
   describePage();
   requestUpdate();
 }
@@ -171,7 +181,7 @@ void SleepPicturesActivity::changed() {
 void SleepPicturesActivity::confirmEverything(const bool on) {
   auto ask = makeUniqueNoThrow<ConfirmationActivity>(
       renderer, mappedInput, on ? "Turn everything on?" : "Turn everything off?",
-      on ? "This forgets what you chose before."
+      on ? "This forgets what you chose before. Hidden files keep their own setting, unless it is Only."
          : "This forgets what you chose before. With nothing on, the X4 shows its logo.");
   if (!ask) return;
   startActivityForResult(std::move(ask), [this, on](const ActivityResult& result) {
@@ -179,6 +189,7 @@ void SleepPicturesActivity::confirmEverything(const bool on) {
     RenderLock lock(*this);
     manga.setEverything(on);
     ebooks.setEverything(on);
+    if (!on || all.hiddenMode == sleeppics::HiddenMode::Only) all.hiddenMode = sleeppics::HiddenMode::Off;
     changed();
   });
 }
@@ -272,7 +283,7 @@ void SleepPicturesActivity::pickCover(const size_t picture) {
     const std::string a = pool().name(pool().pictures[std::min(from, picture)]);
     const std::string b = pool().name(pool().pictures[std::max(from, picture)]);
     pool().setRule(group, Rule::Range, 0, a, b);
-    saveSleepPictures(manga, ebooks);
+    saveSleepPictures(all);
   }
   while (page != Page::Series) onBackButton();
   if (first) {
@@ -297,8 +308,21 @@ void SleepPicturesActivity::activateIndex(const int index) {
         }
         return open(Page::List);
       }
-      if (index == 6) return open(Page::Timer, std::min<int>(SETTINGS.sleepRotate, SLEEP_ROTATE_COUNT - 1));
-      return confirmEverything(index == 7);
+      if (index == HIDDEN_ROW) return open(Page::Hidden, static_cast<int>(all.hiddenMode));
+      if (index == TIMER_ROW) return open(Page::Timer, std::min<int>(SETTINGS.sleepRotate, SLEEP_ROTATE_COUNT - 1));
+      return confirmEverything(index == ALL_ON_ROW);
+    case Page::Hidden: {
+      if (index == HIDDEN_CHOOSE_ROW) {
+        {
+          RenderLock lock(*this);
+          kind = Kind::Hidden;
+        }
+        return open(Page::List);
+      }
+      RenderLock lock(*this);
+      all.hiddenMode = static_cast<sleeppics::HiddenMode>(index);
+      return changed();
+    }
     case Page::SavedPage:
       return index == 0 ? look(savedPage) : removeSavedPage();
     case Page::Timer:
@@ -350,7 +374,7 @@ void SleepPicturesActivity::activateIndex(const int index) {
       {
         RenderLock lock(*this);
         pool().setRule(group, countRule, counts[at]);
-        saveSleepPictures(manga, ebooks);
+        saveSleepPictures(all);
       }
       return onBackButton();
     }
@@ -374,7 +398,7 @@ void SleepPicturesActivity::onRowLongPress(const int index) {
     case Page::List: {
       group = listed[at];
       const auto& g = pool().groups[group];
-      if (kind == Kind::Manga) return open(Page::Series);
+      if (kind == Kind::Manga || kind == Kind::Hidden) return open(Page::Series);
       if (kind == Kind::Ebooks && g.end - g.begin == 1) return look(g.begin);
       RenderLock lock(*this);
       if (kind == Kind::Saved) {
@@ -409,7 +433,7 @@ bool SleepPicturesActivity::handleButtons() {
 }
 
 void SleepPicturesActivity::drawFooter() {
-  const bool onOff = (page == Page::List && kind == Kind::Manga) || (page == Page::Pictures && purpose == Purpose::Choose);
+  const bool onOff = (page == Page::List && (kind == Kind::Manga || kind == Kind::Hidden)) || (page == Page::Pictures && purpose == Purpose::Choose);
   const auto labels =
       mappedInput.mapLabels(tr(STR_BACK), onOff ? "On/Off" : tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -428,7 +452,7 @@ void SleepPicturesActivity::row(const int index, fui::ListItem& item) {
     {
       static constexpr const char* ROWS[] = {"Manga",       "All manga",       "Ebooks",
                                              "All ebooks",  "Saved pages",     "All saved pages",
-                                             "Change while asleep", "Turn everything on", "Turn everything off"};
+                                             "Hidden files", "Change while asleep", "Turn everything on", "Turn everything off"};
       rowLabel = ROWS[at];
       if (index < 6) {
         const bool saved = index >= 4;
@@ -440,7 +464,21 @@ void SleepPicturesActivity::row(const int index, fui::ListItem& item) {
           rowSubtitle = onOf(on, all);
         }
       }
-      if (index == 6) rowSubtitle = SLEEP_ROTATE_NAMES[std::min<size_t>(SETTINGS.sleepRotate, SLEEP_ROTATE_COUNT - 1)];
+      if (index == HIDDEN_ROW) {
+        const std::string count = onOf(all.hidden.picturesOn(), all.hidden.pictures.size());
+        rowSubtitle = all.hiddenMode == sleeppics::HiddenMode::Off ? "Off" : all.hiddenMode == sleeppics::HiddenMode::Only ? "Only these, " + count : count;
+      }
+      if (index == TIMER_ROW) rowSubtitle = SLEEP_ROTATE_NAMES[std::min<size_t>(SETTINGS.sleepRotate, SLEEP_ROTATE_COUNT - 1)];
+      break;
+    }
+    case Page::Hidden: {
+      static constexpr const char* ROWS[] = {"Off", "On, with the others", "Only hidden files", "Choose hidden files"};
+      rowLabel = ROWS[at];
+      if (index < HIDDEN_CHOOSE_ROW) {
+        toggle(static_cast<int>(all.hiddenMode) == index);
+      } else {
+        rowSubtitle = onOf(all.hidden.picturesOn(), all.hidden.pictures.size());
+      }
       break;
     }
     case Page::SavedPage:
@@ -472,11 +510,11 @@ void SleepPicturesActivity::row(const int index, fui::ListItem& item) {
       const bool singles = s && !s->off && (!s->plus.empty() || !s->minus.empty());
       switch (seriesRows[at]) {
         case Row::All:
-          rowLabel = "All covers";
+          rowLabel = kind == Kind::Hidden ? "All pictures" : "All covers";
           toggle(rule == Rule::All && pool().countOn(g.begin, g.saved) == g.saved - g.begin);
           break;
         case Row::None:
-          rowLabel = "No covers";
+          rowLabel = kind == Kind::Hidden ? "No pictures" : "No covers";
           toggle(pool().countOn(g.begin, g.saved) == 0);
           break;
         case Row::Latest:
@@ -495,7 +533,7 @@ void SleepPicturesActivity::row(const int index, fui::ListItem& item) {
           }
           break;
         case Row::Choose:
-          rowLabel = "Choose covers one by one";
+          rowLabel = kind == Kind::Hidden ? "Choose one by one" : "Choose covers one by one";
           if (singles) rowSubtitle = onOf(pool().countOn(g.begin, g.saved), g.saved - g.begin);
           break;
       }

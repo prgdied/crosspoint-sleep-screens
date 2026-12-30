@@ -13,25 +13,30 @@
 
 namespace {
 constexpr const char* ROOTS[] = {"/.sleep", "/sleep"};
-constexpr char EBOOKS_LINE[] = "[ebooks]\n";
 constexpr char QUEUE[] = "/.crosspoint/sleep-next.txt";  // one path per line, the last one is next
 constexpr size_t QUEUE_LEN = 100;
 constexpr size_t NAME_LEN = 256;
 constexpr size_t MAX_PICTURES = 8000;
 constexpr size_t MAX_FOLDERS = 64;
 
-void addFolder(sleeppics::Pool& pool, const uint8_t root, const std::string& folder, char* name,
+// Everything in the first root is hidden, elsewhere what starts with a dot.
+void addFolder(sleeppics::All& all, const uint8_t root, const std::string& folder, char* name,
                std::vector<std::string>* folders, bool (*stop)()) {
-  auto dir = Storage.open((folder.empty() ? std::string(ROOTS[root]) : std::string(ROOTS[root]) + "/" + folder).c_str());
+  const std::string path = folder.empty() ? std::string(ROOTS[root]) : std::string(ROOTS[root]) + "/" + folder;
+  auto dir = Storage.open(path.c_str());
   if (!dir || !dir.isDirectory()) return;
-  for (auto entry = dir.openNextFile(); entry && pool.pictures.size() < MAX_PICTURES; entry = dir.openNextFile()) {
+  for (auto entry = dir.openNextFile(); entry && all.manga.pictures.size() + all.hidden.pictures.size() < MAX_PICTURES; entry = dir.openNextFile()) {
     if (stop && stop()) return;
     entry.getName(name, NAME_LEN);
-    if (name[0] == '\0' || name[0] == '.') continue;
+    if (name[0] == '\0' || (name[0] == '.' && name[1] == '_')) continue;  // "._x.bmp": left behind by Macs, not a picture
     if (entry.isDirectory()) {
       if (folders && folders->size() < MAX_FOLDERS) folders->push_back(name);
     } else if (FsHelpers::hasBmpExtension(name)) {
-      pool.add(name, folder, root);
+      if (root == 0 || name[0] == '.' || folder[0] == '.') {
+        all.hidden.addHidden(path + "/" + name, folder);
+      } else {
+        all.manga.add(name, folder, root);
+      }
     }
   }
 }
@@ -56,16 +61,13 @@ void addBooks(sleeppics::Pool& pool) {
 }
 }  // namespace
 
-bool loadSleepPictures(sleeppics::Pool& manga, sleeppics::Pool& ebooks, bool (*stop)()) {
-  manga = {};
-  ebooks = {};
-  ebooks.ebooks = true;
+bool loadSleepPictures(sleeppics::All& all, bool (*stop)()) {
+  all = {};
+  all.ebooks.ebooks = true;
   std::string text;
   if (Storage.exists(SLEEP_PICTURE_CHOICES) &&
       Storage.readFileToString("SPIC", SLEEP_PICTURE_CHOICES, 512 * 1024, text)) {
-    const size_t split = text.find(EBOOKS_LINE);
-    manga.choices.parse(text.substr(0, split));
-    if (split != std::string::npos) ebooks.choices.parse(text.substr(split));
+    all.parse(text);
   }
   auto name = makeUniqueNoThrow<char[]>(NAME_LEN);
   if (!name) {
@@ -74,18 +76,19 @@ bool loadSleepPictures(sleeppics::Pool& manga, sleeppics::Pool& ebooks, bool (*s
   }
   for (uint8_t root = 0; root < 2; ++root) {
     std::vector<std::string> folders;
-    addFolder(manga, root, "", name.get(), &folders, stop);
-    for (const auto& folder : folders) addFolder(manga, root, folder, name.get(), nullptr, stop);
+    addFolder(all, root, "", name.get(), &folders, stop);
+    for (const auto& folder : folders) addFolder(all, root, folder, name.get(), nullptr, stop);
   }
   if (stop && stop()) return false;
-  addBooks(ebooks);
-  manga.arrange();
-  ebooks.arrange();
+  addBooks(all.ebooks);
+  all.manga.arrange();
+  all.ebooks.arrange();
+  all.hidden.arrange();
   return true;
 }
 
-bool saveSleepPictures(const sleeppics::Pool& manga, const sleeppics::Pool& ebooks) {
-  const std::string text = "# Sleep pictures: what is not listed here is on\n" + manga.choices.text() + EBOOKS_LINE + ebooks.choices.text();
+bool saveSleepPictures(const sleeppics::All& all) {
+  const std::string text = "# Sleep pictures: what is not listed here is on\n" + all.text();
   forgetSleepQueue();
   const std::string tmp = std::string(SLEEP_PICTURE_CHOICES) + ".tmp";
   HalFile file;
@@ -97,22 +100,19 @@ bool saveSleepPictures(const sleeppics::Pool& manga, const sleeppics::Pool& eboo
 }
 
 std::string sleepPicturePath(const sleeppics::Pool& pool, const sleeppics::Picture& picture) {
+  if (picture.root == sleeppics::HIDDEN) return pool.name(picture);
   std::string path = std::string(ROOTS[picture.root]) + "/";
   if (picture.saved) path += pool.groups[picture.group].name + "/";
   return path + pool.name(picture);
 }
 
-std::string pickSleepPicture(const sleeppics::Pool& manga, const sleeppics::Pool& ebooks) {
-  const size_t mangaOn = manga.picturesOn(), total = mangaOn + ebooks.picturesOn();
+std::string pickSleepPicture(const sleeppics::All& all) {
+  const size_t total = all.picturesOn();
   if (total == 0) return "";
-  size_t pick = static_cast<size_t>(random(static_cast<long>(total)));
-  const auto& pool = pick < mangaOn ? manga : ebooks;
-  if (pick >= mangaOn) pick -= mangaOn;
-  for (const auto& picture : pool.pictures) {
-    if (!picture.on || pick-- > 0) continue;
-    return picture.root == sleeppics::EPUB ? std::string(pool.name(picture)) : sleepPicturePath(pool, picture);
-  }
-  return "";
+  const sleeppics::Pool* pool = nullptr;
+  const auto* picture = all.onAt(static_cast<size_t>(random(static_cast<long>(total))), pool);
+  if (!picture) return "";
+  return picture->root == sleeppics::EPUB ? std::string(pool->name(*picture)) : sleepPicturePath(*pool, *picture);
 }
 
 static void writeQueue(const std::string& text) {
@@ -127,10 +127,10 @@ void forgetSleepQueue() {
   if (Storage.exists(QUEUE)) Storage.remove(QUEUE);
 }
 
-void fillSleepQueue(const sleeppics::Pool& manga, const sleeppics::Pool& ebooks) {
+void fillSleepQueue(const sleeppics::All& all) {
   std::string text;
   for (size_t i = 0; i < QUEUE_LEN; ++i) {
-    const std::string path = pickSleepPicture(manga, ebooks);
+    const std::string path = pickSleepPicture(all);
     if (path.empty()) break;
     text += path + "\n";
   }

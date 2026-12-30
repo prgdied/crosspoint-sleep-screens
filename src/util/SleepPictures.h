@@ -13,7 +13,11 @@
 namespace sleeppics {
 
 inline constexpr uint8_t EPUB = 3;  // Picture::root of a book on the card: its name is the path, the cover is inside
+inline constexpr uint8_t HIDDEN = 4;  // Picture::root of a hidden picture: its name is the whole path
 inline constexpr char OTHER[] = "Other pictures";  // files without a number in their name
+
+// The pictures whose name or folder starts with a dot, and everything in /.sleep.
+enum class HiddenMode : uint8_t { Off, On, Only };  // Only: instead of all the others, whose choices are kept
 
 enum class Rule : uint8_t { All, None, Last, First, Range };
 
@@ -191,6 +195,20 @@ struct Pool {
     if (pictures.size() == before) return;
     pictures.back().titleAt = static_cast<uint32_t>(names.size());
     names.append(title.c_str(), title.size() + 1);
+  }
+
+  // folder: the name of the folder inside the sleep folder, "" for none.
+  void addHidden(const std::string& path, const std::string& folder) {
+    const auto shown = [](const std::string& s) { return s.size() > 1 && s[0] == '.' ? s.substr(1) : s; };
+    const std::string file = shown(path.substr(path.rfind('/') + 1));
+    Parsed parsed = parseName(file);
+    const bool number = parsed.labelAt != 0 && folder.empty();
+    if (!folder.empty()) parsed.group = shown(folder);
+    const size_t before = pictures.size();
+    put(parsed, path, HIDDEN, false);
+    if (pictures.size() == before || number) return;  // with a number: "Chapter 12", like the others
+    pictures.back().titleAt = static_cast<uint32_t>(names.size());
+    names.append(stem(file).c_str(), stem(file).size() + 1);
   }
 
   void put(const Parsed& parsed, const std::string& file, uint8_t root, bool saved) {
@@ -434,6 +452,11 @@ struct Pool {
     return ebooks && groups[g].end - groups[g].begin == 1 ? label(groups[g].begin) : groups[g].name;
   }
 
+  // "From ... to ..." makes no sense without numbers in the names.
+  bool numbered(size_t g) const {
+    return groups[g].saved > groups[g].begin && pictures[groups[g].begin].key < pictures[groups[g].saved - 1].key;
+  }
+
   std::string describe(size_t g) const {
     const Group& group = groups[g];
     const size_t covers = group.saved - group.begin;
@@ -454,6 +477,52 @@ struct Pool {
       }
     }
     return out;
+  }
+};
+
+struct All {
+  Pool manga, ebooks, hidden;
+  HiddenMode hiddenMode = HiddenMode::Off;
+
+  size_t othersOn() const { return hiddenMode == HiddenMode::Only ? 0 : manga.picturesOn() + ebooks.picturesOn(); }
+  size_t hiddenOn() const { return hiddenMode == HiddenMode::Off ? 0 : hidden.picturesOn(); }
+  size_t picturesOn() const { return othersOn() + hiddenOn(); }
+
+  static constexpr const char* EBOOKS_LINE = "[ebooks]\n";
+  static constexpr const char* HIDDEN_LINE = "[hidden]\n";
+
+  std::string text() const {
+    std::string out = manga.choices.text() + EBOOKS_LINE + ebooks.choices.text() + HIDDEN_LINE;
+    if (hiddenMode != HiddenMode::Off) out += hiddenMode == HiddenMode::Only ? "mode\tonly\n" : "mode\ton\n";
+    return out + hidden.choices.text();
+  }
+  void parse(const std::string& in) {
+    const auto lineAt = [&in](const char* line) {  // only at the start of a line
+      size_t at = in.find(line);
+      while (at != std::string::npos && at > 0 && in[at - 1] != '\n') at = in.find(line, at + 1);
+      return std::min(at, in.size());
+    };
+    const size_t h = lineAt(HIDDEN_LINE), e = std::min(lineAt(EBOOKS_LINE), h);
+    manga.choices.parse(in.substr(0, e));
+    ebooks.choices.parse(in.substr(e, h - e));
+    const std::string rest = in.substr(h);
+    hidden.choices.parse(rest);
+    hiddenMode = rest.find("\nmode\tonly") != std::string::npos ? HiddenMode::Only
+                 : rest.find("\nmode\ton") != std::string::npos  ? HiddenMode::On
+                                                                 : HiddenMode::Off;
+  }
+
+  // One of the pictures that are on; at: 0 to picturesOn() - 1.
+  const Picture* onAt(size_t at, const Pool*& from) const {
+    for (const Pool* pool : {&manga, &ebooks, &hidden}) {
+      if (pool == &hidden ? hiddenMode == HiddenMode::Off : hiddenMode == HiddenMode::Only) continue;
+      for (const auto& picture : pool->pictures) {
+        if (!picture.on || at-- > 0) continue;
+        from = pool;
+        return &picture;
+      }
+    }
+    return nullptr;
   }
 };
 
