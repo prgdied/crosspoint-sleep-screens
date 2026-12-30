@@ -11,7 +11,7 @@ Confirm in a manga opens a menu instead of only the chapter list: chapters, book
 
 ## Home > Sleep pictures
 Chooses what may appear when the reader falls asleep anywhere else. Files are never moved; the choices are in `/.crosspoint/sleep-pictures.txt`.
-- **Manga**: BMPs in `/sleep` named `<series> <number>.bmp` or `<series> v<number>.bmp` (`One Piece 1041.bmp`, `Berserk v36.bmp`) are grouped
+- **Manga**: BMPs in `/sleep` named `<series> <number>.bmp` or `<series> v<number>.bmp` (`Harbor Lights 104.bmp`, `Harbor Lights v12.bmp`) are grouped
   by series. Hold Select for the latest or first few, a range, or single ones.
 - **Ebooks**: the covers of the EPUBs on the card. **Saved pages**: see or remove what was saved from a manga.
 - **Change while asleep**: a new picture every 5 seconds to 1 day. Under 5 minutes uses a lot of battery; stops at 15%.
