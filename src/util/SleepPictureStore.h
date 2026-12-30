@@ -1,21 +1,45 @@
 #pragma once
 // Local addition: reads the sleep folders, the ebooks and the choices from the card for "Sleep pictures".
 
+#include <HalStorage.h>
+
 #include <string>
+#include <vector>
 
 #include "util/SleepPictures.h"
 
 inline constexpr char SLEEP_PICTURE_CHOICES[] = "/.crosspoint/sleep-pictures.txt";
 
 // Ebook covers come from the EPUBs in the Library's list as it is; nothing is rebuilt here.
-// stop: asked now and then; true gives up, and the result is false.
+// Reads every file name on the card. stop: asked now and then; true gives up, and the result is false.
 bool loadSleepPictures(sleeppics::All& all, bool (*stop)() = nullptr);
+// The same from the list kept since the last time, which takes a moment instead of seconds; false if there is none.
+// Follow it up with a SleepPictureScan: files may have come or gone.
+bool loadSleepPicturesFromList(sleeppics::All& all);
+// The pictures in a list, with the choices and ebooks that "all" has already.
+void useSleepPictureList(sleeppics::All& all, const std::string& list);
+
+// Reads the file names bit by bit, so a menu can stay usable meanwhile.
+class SleepPictureScan {
+ public:
+  void start();
+  bool step(uint32_t ms);  // goes on for about that long; true when everything is read
+  bool save() const;       // keeps the list for next time. True if it differs from the one before
+  std::string list;        // the path of every picture, one per line
+
+ private:
+  std::vector<std::string> folders;  // still to read
+  std::string folder;
+  HalFile dir;
+  size_t count = 0;
+};
 bool saveSleepPictures(const sleeppics::All& all);
 // One of the pictures that are on, all equally likely; an EPUB stands for its cover. "" if nothing is on.
 std::string pickSleepPicture(const sleeppics::All& all);
 // Reading a thousand file names takes seconds, so the pictures for the next 100 sleeps are picked at once and kept in a file.
 void fillSleepQueue(const sleeppics::All& all);
 std::string takeFromSleepQueue(size_t& left);  // "" if it is empty
+bool haveSleepQueue();
 void forgetSleepQueue();                       // the choices or the pictures changed
 
 // "Change while asleep": seconds between pictures, 0 = off. SETTINGS.sleepRotate is the place in this list.

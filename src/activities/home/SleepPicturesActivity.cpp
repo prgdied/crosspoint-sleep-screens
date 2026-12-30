@@ -47,7 +47,13 @@ void SleepPicturesActivity::onEnter() {
     library::BuildStats stats;
     library::buildLibraryIndex("/", stats, SETTINGS.libraryUseMetadata != 0);
   }
-  loadSleepPictures(all);
+  upToDate = haveSleepQueue();
+  if (loadSleepPicturesFromList(all)) {
+    scan.start();
+    check = Check::Reading;
+  } else {
+    loadSleepPictures(all);
+  }
   if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM &&
       SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM) {
     unused = "Not in use: Settings > Sleep Screen is not Custom";
@@ -55,6 +61,25 @@ void SleepPicturesActivity::onEnter() {
     unused = "Not in use: /sleep.bmp is always shown";
   }
   describePage();
+}
+
+void SleepPicturesActivity::loop() {
+  UiListActivity::loop();
+  if (check == Check::Done) return;
+  RenderLock lock(RenderLock::Mode::Try);  // drawing goes first
+  if (!lock.ownsLock()) return;
+  if (check == Check::Reading && scan.step(15)) check = scan.save() ? Check::Changed : Check::Done;
+  if (check == Check::Changed && page == Page::Main) {  // the other pages point into the lists
+    useNewList();
+    describePage();
+    requestUpdate();
+  }
+}
+
+void SleepPicturesActivity::useNewList() {
+  useSleepPictureList(all, scan.list);
+  scan.list = {};
+  check = Check::Done;
 }
 
 size_t SleepPicturesActivity::blockCount() const { return (end - begin + BLOCK - 1) / BLOCK; }
@@ -156,7 +181,15 @@ void SleepPicturesActivity::openPictures(const size_t from, const size_t to) {
 
 void SleepPicturesActivity::onBackButton() {
   if (back.empty()) {
-    fillSleepQueue(all);
+    if (check == Check::Changed) {
+      RenderLock lock(*this);
+      useNewList();
+    }
+    if (check == Check::Done || upToDate) {
+      fillSleepQueue(all);
+    } else {
+      forgetSleepQueue();  // left before all of the card was read: it is read when the X4 falls asleep
+    }
     activityManager.goHome();
     return;
   }
@@ -238,6 +271,8 @@ void SleepPicturesActivity::removeSavedPage() {
       }
       const std::string series = pool().groups[group].name;
       pool().erase(savedPage);
+      scan.start();
+      check = Check::Reading;
       if (group < pool().groups.size() && pool().groups[group].name == series) {
         from = pool().groups[group].saved;
         to = pool().groups[group].end;

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "activities/UiListActivity.h"
+#include "util/SleepPictureStore.h"
 #include "util/SleepPictures.h"
 
 class SleepPicturesActivity final : public UiListActivity {
@@ -12,6 +13,7 @@ class SleepPicturesActivity final : public UiListActivity {
   SleepPicturesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
       : UiListActivity("SleepPictures", renderer, mappedInput, true) {}
   void onEnter() override;
+  void loop() override;
 
  private:
   enum class Kind : uint8_t { Manga, Ebooks, Saved, Mine, Hidden };
@@ -50,6 +52,12 @@ class SleepPicturesActivity final : public UiListActivity {
     return kind == Kind::Ebooks ? all.ebooks : kind == Kind::Mine ? all.mine : kind == Kind::Hidden ? all.hidden : all.manga;
   }
   sleeppics::Pool& pool() { return poolOf(all, kind); }
+  // The list of last time is shown at once; the card is read again meanwhile.
+  enum class Check : uint8_t { Reading, Changed, Done };
+  void useNewList();
+  SleepPictureScan scan;
+  Check check = Check::Done;
+  bool upToDate = false;  // nothing was sent to the card since the last visit
   Kind kind = Kind::Manga;
   std::vector<size_t> listed;  // the groups on the List page
   size_t savedPage = 0;        // the picture on the SavedPage page
