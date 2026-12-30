@@ -34,7 +34,7 @@ them by series and lets you pick, without moving or deleting a single file.
 <sub>The menus are drawn by the firmware's own code, on a computer. The series in them are made up.</sub>
 
 Built and used on the **Xteink X4 Classic** only. Unofficial: please don't report problems with it to the CrossPoint project.
-**[Download](../../releases)** · **[All details, file names, how to install](FORK.md)**
+**[Download](../../releases)** · **[Convert and send your manga](manga-tool)** · **[All details, file names, how to install](FORK.md)**
 
 ---
 

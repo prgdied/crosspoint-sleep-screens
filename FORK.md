@@ -21,6 +21,10 @@ Pictures should be 480x800 BMPs with 1 or 2 bits per pixel. Needs Settings > Dis
 ## Also
 Falling asleep is quicker with many pictures, and pressing power while it is still falling asleep wakes it again.
 
+## Getting manga onto the reader
+[`manga-tool/`](manga-tool) converts a folder of `.cbz` files into books and sleep pictures: choose series and chapters, it copies them to the SD card,
+over USB or over Wi-Fi.
+
 ## Install
 Only for the **Xteink X4 Classic**.
 1. Download `crosspoint-2.1.0-manga-x4c.bin` from [Releases](../../releases) and copy it to the SD card.
