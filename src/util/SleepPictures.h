@@ -13,7 +13,8 @@
 namespace sleeppics {
 
 inline constexpr uint8_t EPUB = 3;  // Picture::root of a book on the card: its name is the path, the cover is inside
-inline constexpr uint8_t HIDDEN = 4;  // Picture::root of a hidden picture: its name is the whole path
+inline constexpr uint8_t PATH = 4;  // Picture::root of a hidden picture or one of your own: its name is the whole path
+inline constexpr char MINE[] = "My pictures";   // folder in /sleep for your own pictures; folders in it are albums
 inline constexpr char OTHER[] = "Other pictures";  // files without a number in their name
 
 // The pictures whose name or folder starts with a dot, and everything in /.sleep.
@@ -197,6 +198,16 @@ struct Pool {
     names.append(title.c_str(), title.size() + 1);
   }
 
+  // One of your own: each has its own switch, like an ebook, or an album has. album: "" for none.
+  void addMine(const std::string& path, const std::string& album) {
+    const std::string title = stem(path.substr(path.rfind('/') + 1));
+    const size_t before = pictures.size();
+    put(Parsed{album.empty() ? title : album, 0, {}}, path, PATH, false);
+    if (pictures.size() == before) return;
+    pictures.back().titleAt = static_cast<uint32_t>(names.size());
+    names.append(title.c_str(), title.size() + 1);
+  }
+
   // folder: the name of the folder inside the sleep folder, "" for none.
   void addHidden(const std::string& path, const std::string& folder) {
     const auto shown = [](const std::string& s) { return s.size() > 1 && s[0] == '.' ? s.substr(1) : s; };
@@ -205,7 +216,7 @@ struct Pool {
     const bool number = parsed.labelAt != 0 && folder.empty();
     if (!folder.empty()) parsed.group = shown(folder);
     const size_t before = pictures.size();
-    put(parsed, path, HIDDEN, false);
+    put(parsed, path, PATH, false);
     if (pictures.size() == before || number) return;  // with a number: "Chapter 12", like the others
     pictures.back().titleAt = static_cast<uint32_t>(names.size());
     names.append(stem(file).c_str(), stem(file).size() + 1);
@@ -481,18 +492,19 @@ struct Pool {
 };
 
 struct All {
-  Pool manga, ebooks, hidden;
+  Pool manga, ebooks, mine, hidden;
   HiddenMode hiddenMode = HiddenMode::Off;
 
-  size_t othersOn() const { return hiddenMode == HiddenMode::Only ? 0 : manga.picturesOn() + ebooks.picturesOn(); }
+  size_t othersOn() const { return hiddenMode == HiddenMode::Only ? 0 : manga.picturesOn() + ebooks.picturesOn() + mine.picturesOn(); }
   size_t hiddenOn() const { return hiddenMode == HiddenMode::Off ? 0 : hidden.picturesOn(); }
   size_t picturesOn() const { return othersOn() + hiddenOn(); }
 
   static constexpr const char* EBOOKS_LINE = "[ebooks]\n";
+  static constexpr const char* MINE_LINE = "[pictures]\n";
   static constexpr const char* HIDDEN_LINE = "[hidden]\n";
 
   std::string text() const {
-    std::string out = manga.choices.text() + EBOOKS_LINE + ebooks.choices.text() + HIDDEN_LINE;
+    std::string out = manga.choices.text() + EBOOKS_LINE + ebooks.choices.text() + MINE_LINE + mine.choices.text() + HIDDEN_LINE;
     if (hiddenMode != HiddenMode::Off) out += hiddenMode == HiddenMode::Only ? "mode\tonly\n" : "mode\ton\n";
     return out + hidden.choices.text();
   }
@@ -502,9 +514,10 @@ struct All {
       while (at != std::string::npos && at > 0 && in[at - 1] != '\n') at = in.find(line, at + 1);
       return std::min(at, in.size());
     };
-    const size_t h = lineAt(HIDDEN_LINE), e = std::min(lineAt(EBOOKS_LINE), h);
+    const size_t h = lineAt(HIDDEN_LINE), m = std::min(lineAt(MINE_LINE), h), e = std::min(lineAt(EBOOKS_LINE), m);
     manga.choices.parse(in.substr(0, e));
-    ebooks.choices.parse(in.substr(e, h - e));
+    ebooks.choices.parse(in.substr(e, m - e));
+    mine.choices.parse(in.substr(m, h - m));
     const std::string rest = in.substr(h);
     hidden.choices.parse(rest);
     hiddenMode = rest.find("\nmode\tonly") != std::string::npos ? HiddenMode::Only
@@ -514,7 +527,7 @@ struct All {
 
   // One of the pictures that are on; at: 0 to picturesOn() - 1.
   const Picture* onAt(size_t at, const Pool*& from) const {
-    for (const Pool* pool : {&manga, &ebooks, &hidden}) {
+    for (const Pool* pool : {&manga, &ebooks, &mine, &hidden}) {
       if (pool == &hidden ? hiddenMode == HiddenMode::Off : hiddenMode == HiddenMode::Only) continue;
       for (const auto& picture : pool->pictures) {
         if (!picture.on || at-- > 0) continue;

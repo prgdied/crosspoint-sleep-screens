@@ -19,21 +19,27 @@ constexpr size_t NAME_LEN = 256;
 constexpr size_t MAX_PICTURES = 8000;
 constexpr size_t MAX_FOLDERS = 64;
 
-// Everything in the first root is hidden, elsewhere what starts with a dot.
+bool isMine(const uint8_t root, const std::string& folder) {
+  return root != 0 && strcasecmp(folder.c_str(), sleeppics::MINE) == 0;
+}
+
+// Everything in the first root is hidden, elsewhere what starts with a dot. album: a folder in the folder with your own pictures.
 void addFolder(sleeppics::All& all, const uint8_t root, const std::string& folder, char* name,
-               std::vector<std::string>* folders, bool (*stop)()) {
-  const std::string path = folder.empty() ? std::string(ROOTS[root]) : std::string(ROOTS[root]) + "/" + folder;
+               std::vector<std::string>* folders, bool (*stop)(), const std::string& album = "") {
+  const std::string path = folder.empty() ? std::string(ROOTS[root]) : std::string(ROOTS[root]) + "/" + folder + (album.empty() ? "" : "/" + album);
   auto dir = Storage.open(path.c_str());
   if (!dir || !dir.isDirectory()) return;
-  for (auto entry = dir.openNextFile(); entry && all.manga.pictures.size() + all.hidden.pictures.size() < MAX_PICTURES; entry = dir.openNextFile()) {
+  for (auto entry = dir.openNextFile(); entry && all.manga.pictures.size() + all.mine.pictures.size() + all.hidden.pictures.size() < MAX_PICTURES; entry = dir.openNextFile()) {
     if (stop && stop()) return;
     entry.getName(name, NAME_LEN);
     if (name[0] == '\0' || (name[0] == '.' && name[1] == '_')) continue;  // "._x.bmp": left behind by Macs, not a picture
     if (entry.isDirectory()) {
       if (folders && folders->size() < MAX_FOLDERS) folders->push_back(name);
     } else if (FsHelpers::hasBmpExtension(name)) {
-      if (root == 0 || name[0] == '.' || folder[0] == '.') {
-        all.hidden.addHidden(path + "/" + name, folder);
+      if (root == 0 || name[0] == '.' || folder[0] == '.' || album[0] == '.') {
+        all.hidden.addHidden(path + "/" + name, album.empty() ? folder : album);
+      } else if (isMine(root, folder)) {
+        all.mine.addMine(path + "/" + name, album);
       } else {
         all.manga.add(name, folder, root);
       }
@@ -63,7 +69,7 @@ void addBooks(sleeppics::Pool& pool) {
 
 bool loadSleepPictures(sleeppics::All& all, bool (*stop)()) {
   all = {};
-  all.ebooks.ebooks = true;
+  all.ebooks.ebooks = all.mine.ebooks = true;
   std::string text;
   if (Storage.exists(SLEEP_PICTURE_CHOICES) &&
       Storage.readFileToString("SPIC", SLEEP_PICTURE_CHOICES, 512 * 1024, text)) {
@@ -77,12 +83,17 @@ bool loadSleepPictures(sleeppics::All& all, bool (*stop)()) {
   for (uint8_t root = 0; root < 2; ++root) {
     std::vector<std::string> folders;
     addFolder(all, root, "", name.get(), &folders, stop);
-    for (const auto& folder : folders) addFolder(all, root, folder, name.get(), nullptr, stop);
+    for (const auto& folder : folders) {
+      std::vector<std::string> albums;
+      addFolder(all, root, folder, name.get(), isMine(root, folder) ? &albums : nullptr, stop);
+      for (const auto& album : albums) addFolder(all, root, folder, name.get(), nullptr, stop, album);
+    }
   }
   if (stop && stop()) return false;
   addBooks(all.ebooks);
   all.manga.arrange();
   all.ebooks.arrange();
+  all.mine.arrange();
   all.hidden.arrange();
   return true;
 }
@@ -100,7 +111,7 @@ bool saveSleepPictures(const sleeppics::All& all) {
 }
 
 std::string sleepPicturePath(const sleeppics::Pool& pool, const sleeppics::Picture& picture) {
-  if (picture.root == sleeppics::HIDDEN) return pool.name(picture);
+  if (picture.root == sleeppics::PATH) return pool.name(picture);
   std::string path = std::string(ROOTS[picture.root]) + "/";
   if (picture.saved) path += pool.groups[picture.group].name + "/";
   return path + pool.name(picture);

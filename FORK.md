@@ -8,6 +8,7 @@ Chooses what may appear when the reader falls asleep anywhere else. Files are ne
 - **Manga**: BMPs in `/sleep` named `<series> <number>.bmp` or `<series> v<number>.bmp` (`Harbor Lights 104.bmp`, `Harbor Lights v12.bmp`) are grouped
   by series. Hold Select for the latest or first few, a range, or single ones.
 - **Ebooks**: the covers of the EPUBs on the card. **Saved pages**: see or remove what was saved from a manga.
+- **My pictures**: BMPs in `/sleep/My pictures`, each with its own switch. A folder in it is an album with one switch; Select opens it.
 - **Hidden files**: pictures whose name, or folder in `/sleep`, starts with a dot, and everything in `/.sleep`. Off (the default), On with the others, or
   Only, which uses nothing else and leaves the other choices as they are. In official CrossPoint `/.sleep` always counts; here turn Hidden files on for that.
   The row is only there while Settings > System > Show Hidden Files is on; what you chose there counts either way.
@@ -30,7 +31,7 @@ over USB or over Wi-Fi.
 
 ## Install
 Only for the **Xteink X4 Classic**.
-1. Download `crosspoint-2.1.0-sleep-screens-2-x4c.bin` from [Releases](../../releases) and copy it to the SD card.
+1. Download `crosspoint-2.1.0-sleep-screens-3-x4c.bin` from [Releases](../../releases) and copy it to the SD card.
 2. On the reader: Settings > System > SD Card Firmware Update, and choose the file.
 
 Keep an official CrossPoint file (`crosspoint-...-x4c.bin`) on the card for going back. The reader's own update check still looks at the official

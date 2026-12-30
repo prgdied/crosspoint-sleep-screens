@@ -24,8 +24,8 @@ using sleeppics::Rule;
 
 namespace {
 constexpr unsigned long HOLD_MS = 700;
-// The first page: the three kinds with a switch each, then these.
-constexpr int HIDDEN_ROW = 6, TIMER_ROW = 7, ALL_ON_ROW = 8, MAIN_ROWS = 10;
+// The first page: the four kinds with a switch each, then these.
+constexpr int HIDDEN_ROW = 8, TIMER_ROW = 9, ALL_ON_ROW = 10, MAIN_ROWS = 12;
 // Hidden files has a row only while Settings > Show Hidden Files is on. What is chosen there counts either way.
 int mainRow(const int index) { return index >= HIDDEN_ROW && !SETTINGS.showHiddenFiles ? index + 1 : index; }
 constexpr int HIDDEN_CHOOSE_ROW = 3;  // on the Hidden page, after Off, On and Only
@@ -96,18 +96,18 @@ void SleepPicturesActivity::describePage() {
       hint = "Under 5 minutes uses a lot of battery";
       break;
     case Page::List:
-      title = kind == Kind::Ebooks ? "Ebooks" : kind == Kind::Saved ? "Saved pages" : kind == Kind::Hidden ? "Hidden files" : "Manga";
+      title = kind == Kind::Ebooks ? "Ebooks" : kind == Kind::Saved ? "Saved pages" : kind == Kind::Mine ? "My pictures" : kind == Kind::Hidden ? "Hidden files" : "Manga";
       listed.clear();
       for (size_t g = 0; g < pool().groups.size(); ++g) {
         const auto& series = pool().groups[g];
         if (kind == Kind::Saved ? series.end > series.saved : series.saved > series.begin) listed.push_back(g);
       }
       if (listed.empty()) {
-        hint = kind == Kind::Saved ? "Save one in a manga: menu > Create sleep screen" : "Nothing here yet";
+        hint = kind == Kind::Saved ? "Save one in a manga: menu > Create sleep screen" : kind == Kind::Mine ? "Put them in /sleep/My pictures" : "Nothing here yet";
       } else if (kind == Kind::Saved) {
         hint = "Hold Select: whole series on/off";
       } else {
-        hint = kind == Kind::Ebooks ? "Hold Select: see a cover, whole series on/off" : "Hold Select for more choices";
+        hint = kind == Kind::Ebooks ? "Hold Select: see a cover, whole series on/off" : kind == Kind::Mine ? "Hold Select to see it" : "Hold Select for more choices";
       }
       break;
     case Page::SavedPage:
@@ -190,8 +190,9 @@ void SleepPicturesActivity::confirmEverything(const bool on) {
   startActivityForResult(std::move(ask), [this, on](const ActivityResult& result) {
     if (result.isCancelled) return;
     RenderLock lock(*this);
-    manga.setEverything(on);
-    ebooks.setEverything(on);
+    all.manga.setEverything(on);
+    all.ebooks.setEverything(on);
+    all.mine.setEverything(on);
     if (!on || all.hiddenMode == sleeppics::HiddenMode::Only) all.hiddenMode = sleeppics::HiddenMode::Off;
     changed();
   });
@@ -200,17 +201,17 @@ void SleepPicturesActivity::confirmEverything(const bool on) {
 // All on if something was off, otherwise all off. Asks first when that would forget a choice.
 void SleepPicturesActivity::toggleAll(const Kind which) {
   const bool saved = which == Kind::Saved;
-  const auto& chosen = which == Kind::Ebooks ? ebooks : manga;
+  const auto& chosen = poolOf(all, which);
   const size_t count = chosen.count(saved), now = chosen.kindOn(saved);
   if (count == 0) return;
   const bool on = now < count;
   const auto apply = [this, which, saved, on] {
     RenderLock lock(*this);
-    (which == Kind::Ebooks ? ebooks : manga).setKind(saved, on);
+    poolOf(all, which).setKind(saved, on);
     changed();
   };
   if (now == 0 || now == count) return apply();
-  const char* const question = which == Kind::Ebooks ? "Turn on all ebooks?" : saved ? "Turn on all saved pages?" : "Turn on all manga?";
+  const char* const question = which == Kind::Ebooks ? "Turn on all ebooks?" : which == Kind::Mine ? "Turn on all your pictures?" : saved ? "Turn on all saved pages?" : "Turn on all manga?";
   auto ask = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, question, "This forgets which ones you chose before.");
   if (!ask) return;
   startActivityForResult(std::move(ask), [apply](const ActivityResult& result) {
@@ -302,7 +303,7 @@ void SleepPicturesActivity::activateIndex(const int index) {
   const size_t at = static_cast<size_t>(index);
   switch (page) {
     case Page::Main:
-      if (index < 6) {
+      if (index < HIDDEN_ROW) {
         const Kind which = static_cast<Kind>(index / 2);
         if (index % 2 == 1) return toggleAll(which);
         {
@@ -334,7 +335,7 @@ void SleepPicturesActivity::activateIndex(const int index) {
       return onBackButton();
     case Page::List: {
       const auto& g = pool().groups[listed[at]];
-      if (kind == Kind::Saved || (kind == Kind::Ebooks && g.end - g.begin > 1)) {
+      if (kind == Kind::Saved || ((kind == Kind::Ebooks || kind == Kind::Mine) && g.end - g.begin > 1)) {
         group = listed[at];
         purpose = Purpose::Choose;
         return kind == Kind::Saved ? openPictures(g.saved, g.end) : openPictures(g.begin, g.end);
@@ -402,7 +403,7 @@ void SleepPicturesActivity::onRowLongPress(const int index) {
       group = listed[at];
       const auto& g = pool().groups[group];
       if (kind == Kind::Manga || kind == Kind::Hidden) return open(Page::Series);
-      if (kind == Kind::Ebooks && g.end - g.begin == 1) return look(g.begin);
+      if ((kind == Kind::Ebooks || kind == Kind::Mine) && g.end - g.begin == 1) return look(g.begin);
       RenderLock lock(*this);
       if (kind == Kind::Saved) {
         pool().setSaved(group, pool().countOn(g.saved, g.end) == 0);
@@ -455,16 +456,17 @@ void SleepPicturesActivity::row(const int index, fui::ListItem& item) {
     {
       static constexpr const char* ROWS[] = {"Manga",       "All manga",       "Ebooks",
                                              "All ebooks",  "Saved pages",     "All saved pages",
-                                             "Hidden files", "Change while asleep", "Turn everything on", "Turn everything off"};
+                                             "My pictures", "All my pictures", "Hidden files", "Change while asleep", "Turn everything on", "Turn everything off"};
       rowLabel = ROWS[mainRow(index)];
-      if (index < 6) {
-        const bool saved = index >= 4;
-        const auto& chosen = index / 2 == 1 ? ebooks : manga;
-        const size_t on = chosen.kindOn(saved), all = chosen.count(saved);
+      if (index < HIDDEN_ROW) {
+        const Kind which = static_cast<Kind>(index / 2);
+        const bool saved = which == Kind::Saved;
+        const auto& chosen = poolOf(all, which);
+        const size_t on = chosen.kindOn(saved), count = chosen.count(saved);
         if (index % 2 == 1) {
-          toggle(all > 0 && on == all);
+          toggle(count > 0 && on == count);
         } else {
-          rowSubtitle = onOf(on, all);
+          rowSubtitle = onOf(on, count);
         }
       }
       if (mainRow(index) == HIDDEN_ROW) {

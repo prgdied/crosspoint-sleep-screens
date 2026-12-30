@@ -14,7 +14,7 @@ class SleepPicturesActivity final : public UiListActivity {
   void onEnter() override;
 
  private:
-  enum class Kind : uint8_t { Manga, Ebooks, Saved, Hidden };
+  enum class Kind : uint8_t { Manga, Ebooks, Saved, Mine, Hidden };
   enum class Page : uint8_t { Main, List, Series, Count, Blocks, Pictures, Timer, SavedPage, Hidden };  // List: the series of one kind
   enum class Purpose : uint8_t { Choose, From, To };  // what picking a cover is for
   enum class Row : uint8_t { All, None, Latest, First, Range, Choose };
@@ -46,9 +46,10 @@ class SleepPicturesActivity final : public UiListActivity {
   size_t blockCount() const;
 
   sleeppics::All all;
-  sleeppics::Pool &manga = all.manga, &ebooks = all.ebooks;
-  sleeppics::Pool& pool() { return kind == Kind::Ebooks ? ebooks : kind == Kind::Hidden ? all.hidden : manga; }
-  const sleeppics::Pool& pool() const { return kind == Kind::Ebooks ? ebooks : kind == Kind::Hidden ? all.hidden : manga; }
+  static sleeppics::Pool& poolOf(sleeppics::All& all, const Kind kind) {
+    return kind == Kind::Ebooks ? all.ebooks : kind == Kind::Mine ? all.mine : kind == Kind::Hidden ? all.hidden : all.manga;
+  }
+  sleeppics::Pool& pool() { return poolOf(all, kind); }
   Kind kind = Kind::Manga;
   std::vector<size_t> listed;  // the groups on the List page
   size_t savedPage = 0;        // the picture on the SavedPage page
