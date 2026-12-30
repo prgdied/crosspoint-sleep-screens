@@ -18,7 +18,10 @@ inline constexpr char MINE[] = "My pictures";   // folder in /sleep for your own
 inline constexpr char OTHER[] = "Other pictures";  // files without a number in their name
 
 // The pictures whose name or folder starts with a dot, and everything in /.sleep.
-enum class HiddenMode : uint8_t { Off, On, Only };  // Only: instead of all the others, whose choices are kept
+enum class HiddenMode : uint8_t { Off, On };
+// One kind instead of everything that is on, for a while: all choices are kept.
+enum class Only : uint8_t { Nothing, Manga, Ebooks, Saved, Mine, Hidden };
+inline constexpr const char* ONLY_NAMES[] = {"", "manga", "ebooks", "saved pages", "my pictures", "hidden files"};
 
 enum class Rule : uint8_t { All, None, Last, First, Range };
 
@@ -495,17 +498,31 @@ struct All {
   Pool manga, ebooks, mine, hidden;
   HiddenMode hiddenMode = HiddenMode::Off;
 
-  size_t othersOn() const { return hiddenMode == HiddenMode::Only ? 0 : manga.picturesOn() + ebooks.picturesOn() + mine.picturesOn(); }
-  size_t hiddenOn() const { return hiddenMode == HiddenMode::Off ? 0 : hidden.picturesOn(); }
-  size_t picturesOn() const { return othersOn() + hiddenOn(); }
+  Only only = Only::Nothing;
+
+  // Does this kind of picture count now? (Its own switch comes on top of that.)
+  bool counts(const Pool& pool, const bool saved) const {
+    const Only kind = &pool == &ebooks ? Only::Ebooks : &pool == &mine ? Only::Mine : &pool == &hidden ? Only::Hidden : saved ? Only::Saved : Only::Manga;
+    return only == Only::Nothing ? kind != Only::Hidden || hiddenMode == HiddenMode::On : only == kind;
+  }
+  size_t picturesOn() const {
+    size_t on = 0;
+    for (const Pool* pool : {&manga, &ebooks, &mine, &hidden}) {
+      for (const bool saved : {false, true}) {
+        if (counts(*pool, saved)) on += pool->kindOn(saved);
+      }
+    }
+    return on;
+  }
 
   static constexpr const char* EBOOKS_LINE = "[ebooks]\n";
   static constexpr const char* MINE_LINE = "[pictures]\n";
   static constexpr const char* HIDDEN_LINE = "[hidden]\n";
 
   std::string text() const {
-    std::string out = manga.choices.text() + EBOOKS_LINE + ebooks.choices.text() + MINE_LINE + mine.choices.text() + HIDDEN_LINE;
-    if (hiddenMode != HiddenMode::Off) out += hiddenMode == HiddenMode::Only ? "mode\tonly\n" : "mode\ton\n";
+    std::string out = only == Only::Nothing ? "" : std::string("only\t") + ONLY_NAMES[static_cast<size_t>(only)] + "\n";
+    out += manga.choices.text() + EBOOKS_LINE + ebooks.choices.text() + MINE_LINE + mine.choices.text() + HIDDEN_LINE;
+    if (hiddenMode == HiddenMode::On) out += "mode\ton\n";
     return out + hidden.choices.text();
   }
   void parse(const std::string& in) {
@@ -520,17 +537,18 @@ struct All {
     mine.choices.parse(in.substr(m, h - m));
     const std::string rest = in.substr(h);
     hidden.choices.parse(rest);
-    hiddenMode = rest.find("\nmode\tonly") != std::string::npos ? HiddenMode::Only
-                 : rest.find("\nmode\ton") != std::string::npos  ? HiddenMode::On
-                                                                 : HiddenMode::Off;
+    hiddenMode = rest.find("\nmode\ton\n") != std::string::npos ? HiddenMode::On : HiddenMode::Off;
+    only = rest.find("\nmode\tonly\n") != std::string::npos ? Only::Hidden : Only::Nothing;  // how it was written at first
+    for (size_t i = 1; i < sizeof(ONLY_NAMES) / sizeof(ONLY_NAMES[0]); ++i) {
+      if (lineAt((std::string("only\t") + ONLY_NAMES[i] + "\n").c_str()) < e) only = static_cast<Only>(i);
+    }
   }
 
   // One of the pictures that are on; at: 0 to picturesOn() - 1.
   const Picture* onAt(size_t at, const Pool*& from) const {
     for (const Pool* pool : {&manga, &ebooks, &mine, &hidden}) {
-      if (pool == &hidden ? hiddenMode == HiddenMode::Off : hiddenMode == HiddenMode::Only) continue;
       for (const auto& picture : pool->pictures) {
-        if (!picture.on || at-- > 0) continue;
+        if (!picture.on || !counts(*pool, picture.saved) || at-- > 0) continue;
         from = pool;
         return &picture;
       }

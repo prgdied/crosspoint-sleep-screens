@@ -61,6 +61,9 @@ class SleepPicturesActivity final : public UiListActivity {
   Check check = Check::Done;
   bool upToDate = false;  // nothing was sent to the card since the last visit
   Kind kind = Kind::Manga;
+  static sleeppics::Only onlyOf(const Kind kind) { return static_cast<sleeppics::Only>(static_cast<int>(kind) + 1); }
+  // The "Only ..." switch above a list; Hidden files has it on its own page.
+  int onlyRow() const { return kind != Kind::Hidden && (!listed.empty() || all.only == onlyOf(kind)) ? 1 : 0; }
   std::vector<size_t> listed;  // the groups on the List page
   size_t savedPage = 0;        // the picture on the SavedPage page
   std::string unused;  // why the choices have no effect, if so
