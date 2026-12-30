@@ -68,12 +68,14 @@ void SleepPicturesActivity::loop() {
   if (check == Check::Done) return;
   RenderLock lock(RenderLock::Mode::Try);  // drawing goes first
   if (!lock.ownsLock()) return;
-  if (check == Check::Reading && scan.step(15)) check = scan.save() ? Check::Changed : Check::Done;
+  if (check == Check::Reading && scan.step(25)) check = scan.save() ? Check::Changed : Check::Done;
   if (check == Check::Changed && page == Page::Main) {  // the other pages point into the lists
     useNewList();
     describePage();
     requestUpdate();
   }
+  lock.unlock();
+  if (check == Check::Reading) delay(1);  // let the screen have its turn
 }
 
 void SleepPicturesActivity::useNewList() {

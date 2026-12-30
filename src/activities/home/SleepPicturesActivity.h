@@ -14,6 +14,8 @@ class SleepPicturesActivity final : public UiListActivity {
       : UiListActivity("SleepPictures", renderer, mappedInput, true) {}
   void onEnter() override;
   void loop() override;
+  // Otherwise the X4 slows down to 10 MHz after 3 seconds, and reading the card would take minutes.
+  bool skipLoopDelay() override { return check == Check::Reading; }
 
  private:
   enum class Kind : uint8_t { Manga, Ebooks, Saved, Mine, Hidden };

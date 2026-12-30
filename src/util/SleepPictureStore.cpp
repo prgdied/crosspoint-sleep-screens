@@ -93,6 +93,19 @@ void useSleepPictureList(sleeppics::All& all, const std::string& list) {
 bool loadSleepPicturesFromList(sleeppics::All& all) {
   std::string list;
   if (!Storage.exists(LIST) || !Storage.readFileToString("SPIC", LIST, MAX_LIST, list)) return false;
+  SleepPictureScan mine;
+  mine.start(true);
+  if (mine.step(1000)) {
+    const std::string folder = std::string(ROOTS[1]) + "/" + sleeppics::MINE + "/";
+    std::string rest;
+    rest.reserve(list.size() + mine.list.size());
+    for (size_t at = 0; at < list.size();) {
+      const size_t end = std::min(list.find('\n', at), list.size() - 1) + 1;
+      if (strncasecmp(list.c_str() + at, folder.c_str(), folder.size()) != 0) rest.append(list, at, end - at);
+      at = end;
+    }
+    list = rest + mine.list;
+  }
   loadChoicesAndBooks(all);
   useSleepPictureList(all, list);
   return true;
@@ -111,9 +124,15 @@ bool loadSleepPictures(sleeppics::All& all, bool (*stop)()) {
   return true;
 }
 
-void SleepPictureScan::start() {
+void SleepPictureScan::start(const bool onlyMine) {
   dir = HalFile();
-  folders = {ROOTS[1], ROOTS[0]};
+  folders.clear();
+  if (onlyMine) {
+    folders.push_back(std::string(ROOTS[1]) + "/" + sleeppics::MINE);
+  } else {
+    folders.push_back(ROOTS[1]);
+    folders.push_back(ROOTS[0]);
+  }
   list.clear();
   count = 0;
 }

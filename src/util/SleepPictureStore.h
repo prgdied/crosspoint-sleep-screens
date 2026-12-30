@@ -14,7 +14,7 @@ inline constexpr char SLEEP_PICTURE_CHOICES[] = "/.crosspoint/sleep-pictures.txt
 // Reads every file name on the card. stop: asked now and then; true gives up, and the result is false.
 bool loadSleepPictures(sleeppics::All& all, bool (*stop)() = nullptr);
 // The same from the list kept since the last time, which takes a moment instead of seconds; false if there is none.
-// Follow it up with a SleepPictureScan: files may have come or gone.
+// My pictures is read anew if that is quick. Follow it up with a SleepPictureScan: other files may have come or gone.
 bool loadSleepPicturesFromList(sleeppics::All& all);
 // The pictures in a list, with the choices and ebooks that "all" has already.
 void useSleepPictureList(sleeppics::All& all, const std::string& list);
@@ -22,7 +22,7 @@ void useSleepPictureList(sleeppics::All& all, const std::string& list);
 // Reads the file names bit by bit, so a menu can stay usable meanwhile.
 class SleepPictureScan {
  public:
-  void start();
+  void start(bool onlyMine = false);
   bool step(uint32_t ms);  // goes on for about that long; true when everything is read
   bool save() const;       // keeps the list for next time. True if it differs from the one before
   std::string list;        // the path of every picture, one per line
