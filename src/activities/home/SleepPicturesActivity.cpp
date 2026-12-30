@@ -26,6 +26,8 @@ namespace {
 constexpr unsigned long HOLD_MS = 700;
 // The first page: the three kinds with a switch each, then these.
 constexpr int HIDDEN_ROW = 6, TIMER_ROW = 7, ALL_ON_ROW = 8, MAIN_ROWS = 10;
+// Hidden files has a row only while Settings > Show Hidden Files is on. What is chosen there counts either way.
+int mainRow(const int index) { return index >= HIDDEN_ROW && !SETTINGS.showHiddenFiles ? index + 1 : index; }
 constexpr int HIDDEN_CHOOSE_ROW = 3;  // on the Hidden page, after Off, On and Only
 constexpr size_t BLOCK = 25;           // covers per row on the Blocks page
 constexpr size_t BLOCKS_FROM = 60;     // more covers than this are shown in blocks first
@@ -59,7 +61,7 @@ size_t SleepPicturesActivity::blockCount() const { return (end - begin + BLOCK -
 
 int SleepPicturesActivity::listCount() const {
   switch (page) {
-    case Page::Main: return MAIN_ROWS;
+    case Page::Main: return SETTINGS.showHiddenFiles ? MAIN_ROWS : MAIN_ROWS - 1;
     case Page::SavedPage: return 2;
     case Page::Hidden: return all.hidden.pictures.empty() ? HIDDEN_CHOOSE_ROW : HIDDEN_CHOOSE_ROW + 1;
     case Page::Timer: return static_cast<int>(SLEEP_ROTATE_COUNT);
@@ -81,7 +83,7 @@ void SleepPicturesActivity::describePage() {
     case Page::Main: {
       title = "Sleep pictures";
       const size_t on = all.picturesOn();
-      const bool only = all.hiddenMode == sleeppics::HiddenMode::Only;
+      const bool only = SETTINGS.showHiddenFiles && all.hiddenMode == sleeppics::HiddenMode::Only;
       hint = !unused.empty() ? unused : (only ? "Only hidden files: " : "") + std::to_string(on) + (on == 1 ? " picture" : " pictures") + (only ? "" : " in the mix");
       break;
     }
@@ -181,7 +183,8 @@ void SleepPicturesActivity::changed() {
 void SleepPicturesActivity::confirmEverything(const bool on) {
   auto ask = makeUniqueNoThrow<ConfirmationActivity>(
       renderer, mappedInput, on ? "Turn everything on?" : "Turn everything off?",
-      on ? "This forgets what you chose before. Hidden files keep their own setting, unless it is Only."
+      on ? !SETTINGS.showHiddenFiles ? "This forgets what you chose before."
+                                     : "This forgets what you chose before. Hidden files keep their own setting, unless it is Only."
          : "This forgets what you chose before. With nothing on, the X4 shows its logo.");
   if (!ask) return;
   startActivityForResult(std::move(ask), [this, on](const ActivityResult& result) {
@@ -308,9 +311,9 @@ void SleepPicturesActivity::activateIndex(const int index) {
         }
         return open(Page::List);
       }
-      if (index == HIDDEN_ROW) return open(Page::Hidden, static_cast<int>(all.hiddenMode));
-      if (index == TIMER_ROW) return open(Page::Timer, std::min<int>(SETTINGS.sleepRotate, SLEEP_ROTATE_COUNT - 1));
-      return confirmEverything(index == ALL_ON_ROW);
+      if (mainRow(index) == HIDDEN_ROW) return open(Page::Hidden, static_cast<int>(all.hiddenMode));
+      if (mainRow(index) == TIMER_ROW) return open(Page::Timer, std::min<int>(SETTINGS.sleepRotate, SLEEP_ROTATE_COUNT - 1));
+      return confirmEverything(mainRow(index) == ALL_ON_ROW);
     case Page::Hidden: {
       if (index == HIDDEN_CHOOSE_ROW) {
         {
@@ -453,7 +456,7 @@ void SleepPicturesActivity::row(const int index, fui::ListItem& item) {
       static constexpr const char* ROWS[] = {"Manga",       "All manga",       "Ebooks",
                                              "All ebooks",  "Saved pages",     "All saved pages",
                                              "Hidden files", "Change while asleep", "Turn everything on", "Turn everything off"};
-      rowLabel = ROWS[at];
+      rowLabel = ROWS[mainRow(index)];
       if (index < 6) {
         const bool saved = index >= 4;
         const auto& chosen = index / 2 == 1 ? ebooks : manga;
@@ -464,11 +467,11 @@ void SleepPicturesActivity::row(const int index, fui::ListItem& item) {
           rowSubtitle = onOf(on, all);
         }
       }
-      if (index == HIDDEN_ROW) {
+      if (mainRow(index) == HIDDEN_ROW) {
         const std::string count = onOf(all.hidden.picturesOn(), all.hidden.pictures.size());
         rowSubtitle = all.hiddenMode == sleeppics::HiddenMode::Off ? "Off" : all.hiddenMode == sleeppics::HiddenMode::Only ? "Only these, " + count : count;
       }
-      if (index == TIMER_ROW) rowSubtitle = SLEEP_ROTATE_NAMES[std::min<size_t>(SETTINGS.sleepRotate, SLEEP_ROTATE_COUNT - 1)];
+      if (mainRow(index) == TIMER_ROW) rowSubtitle = SLEEP_ROTATE_NAMES[std::min<size_t>(SETTINGS.sleepRotate, SLEEP_ROTATE_COUNT - 1)];
       break;
     }
     case Page::Hidden: {

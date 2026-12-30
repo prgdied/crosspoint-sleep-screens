@@ -10,6 +10,7 @@ Chooses what may appear when the reader falls asleep anywhere else. Files are ne
 - **Ebooks**: the covers of the EPUBs on the card. **Saved pages**: see or remove what was saved from a manga.
 - **Hidden files**: pictures whose name, or folder in `/sleep`, starts with a dot, and everything in `/.sleep`. Off (the default), On with the others, or
   Only, which uses nothing else and leaves the other choices as they are. In official CrossPoint `/.sleep` always counts; here turn Hidden files on for that.
+  The row is only there while Settings > System > Show Hidden Files is on; what you chose there counts either way.
 - **Change while asleep**: a new picture every 5 seconds to 1 day. Under 5 minutes uses a lot of battery; stops at 15%.
 
 [`sleep-screens/`](sleep-screens) has eight pictures to start with. Your own should be 480x800 BMPs with 1 or 2 bits per pixel. Needs Settings > Display > Sleep Screen = Custom or Cover + Custom.
