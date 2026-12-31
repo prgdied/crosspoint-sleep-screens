@@ -697,10 +697,12 @@ bool selectRandomSleepFile(const char* firstDirPath, const char* secondDirPath, 
   return !selectedPath.empty();
 }
 
-// Sleeping inside a manga: one of the pages saved with "Create sleep screen" for its series, or "" for the cover. All of
+// Sleeping inside a book: one of the pictures of its series (pages saved from a manga with "Create sleep screen", or your
+// own put in that folder), or "" for the cover. All of
 // them are equally likely; the one shown last time is skipped.
-std::string pickMangaSleepPage(const Xtc& xtc) {
-  const std::string dirPath = "/sleep/" + mangapage::seriesName(xtc.getTitle());
+template <typename Book>
+std::string pickSeriesSleepPicture(const Book& book, const std::string& series) {
+  const std::string dirPath = "/sleep/" + series;
   auto name = makeUniqueNoThrow<char[]>(MAX_SLEEP_FILE_NAME_LEN);
   if (!name) return "";
   std::vector<std::string> pages = {""};  // "" = the cover
@@ -715,7 +717,7 @@ std::string pickMangaSleepPage(const Xtc& xtc) {
   }
   if (pages.size() < 2) return "";
 
-  const std::string lastPath = xtc.getCachePath() + "/last_sleep.txt";
+  const std::string lastPath = book.getCachePath() + "/last_sleep.txt";
   std::string last;
   if (Storage.exists(lastPath.c_str()) && Storage.readFileToString("SLP", lastPath, MAX_SLEEP_FILE_NAME_LEN, last)) {
     // The cover is stored as "-", so an unreadable or missing file excludes nothing.
@@ -724,7 +726,7 @@ std::string pickMangaSleepPage(const Xtc& xtc) {
     if (shown != pages.end()) pages.erase(shown);
   }
   const std::string pick = pages[random(static_cast<long>(pages.size()))];
-  xtc.setupCacheDir();
+  book.setupCacheDir();
   Storage.writeFile(lastPath.c_str(), pick.empty() ? "-" : pick.c_str());
   return pick.empty() ? "" : dirPath + "/" + pick;
 }
@@ -1217,7 +1219,7 @@ void SleepActivity::renderCoverSleepScreen() const {
     }
 
     if (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM) {
-      const std::string page = pickMangaSleepPage(lastXtc);
+      const std::string page = pickSeriesSleepPicture(lastXtc, mangapage::seriesName(lastXtc.getTitle()));
       if (!page.empty() && renderCustomSleepBmp(page)) return;
     }
 
@@ -1234,6 +1236,11 @@ void SleepActivity::renderCoverSleepScreen() const {
     if (!lastEpub.load(true, true)) {
       LOG_ERR("SLP", "Failed to load last book");
       return (this->*renderNoCoverSleepScreen)();
+    }
+
+    if (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM) {
+      const std::string picture = pickSeriesSleepPicture(lastEpub, mangapage::bookSeries(APP_STATE.openEpubPath));
+      if (!picture.empty() && renderCustomSleepBmp(picture)) return;
     }
 
     if (!lastEpub.generateCoverBmp(cropped, originalThresholds)) {
