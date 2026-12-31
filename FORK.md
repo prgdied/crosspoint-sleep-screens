@@ -34,7 +34,7 @@ over USB or over Wi-Fi.
 
 ## Install
 Only for the **Xteink X4 Classic**.
-1. Download `crosspoint-2.1.0-sleep-screens-3-x4c.bin` from [Releases](../../releases) and copy it to the SD card.
+1. Download `crosspoint-2.1.0-sleep-screens-4-x4c.bin` from [Releases](../../releases) and copy it to the SD card.
 2. On the reader: Settings > System > SD Card Firmware Update, and choose the file.
 
 Keep an official CrossPoint file (`crosspoint-...-x4c.bin`) on the card for going back. The reader's own update check still looks at the official
