@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <LibraryBuilder.h>
 
 #include "util/SleepPictureStore.h"
 #include "MappedInputManager.h"
@@ -15,6 +16,7 @@ namespace fui = freeink::ui;
 void UsbDriveActivity::onEnter() {
   Activity::onEnter();
   forgetSleepQueue();  // new pictures may arrive
+  library::markLibraryIndexDirty();  // and new books
   {
     RenderLock lock;
     sdFontSystem.releaseForStorage(renderer);

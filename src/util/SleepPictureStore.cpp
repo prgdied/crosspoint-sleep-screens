@@ -11,6 +11,8 @@
 
 #include <algorithm>
 
+#include "util/MangaPage.h"
+
 namespace {
 constexpr const char* ROOTS[] = {"/.sleep", "/sleep"};
 constexpr char LIST[] = "/.crosspoint/sleep-list.txt";   // see loadSleepPicturesFromList()
@@ -57,7 +59,7 @@ void addBooks(sleeppics::Pool& pool) {
       continue;
     }
     if (!index.readTitle(reader->record, title) || title.empty()) index.readName(reader->record, title);
-    if (!title.empty()) pool.addEpub(path, title);
+    if (!title.empty()) pool.addEpub(path, title, mangapage::bookSeries(path));
   }
 }
 }  // namespace
@@ -72,6 +74,16 @@ static void loadChoicesAndBooks(sleeppics::All& all) {
   }
   addBooks(all.ebooks);
   all.ebooks.arrange();
+}
+
+sleeppics::Choices loadCoverChoices() {
+  sleeppics::All all;
+  std::string text;
+  if (Storage.exists(SLEEP_PICTURE_CHOICES) &&
+      Storage.readFileToString("SPIC", SLEEP_PICTURE_CHOICES, 512 * 1024, text)) {
+    all.parse(text);
+  }
+  return std::move(all.manga.choices);
 }
 
 void useSleepPictureList(sleeppics::All& all, const std::string& list) {
@@ -95,7 +107,7 @@ bool loadSleepPicturesFromList(sleeppics::All& all) {
   std::string list;
   if (!Storage.exists(LIST) || !Storage.readFileToString("SPIC", LIST, MAX_LIST, list)) return false;
   SleepPictureScan mine;
-  mine.start(true);
+  mine.start(std::string(ROOTS[1]) + "/" + sleeppics::MINE);
   if (mine.step(1000)) {
     const std::string folder = std::string(ROOTS[1]) + "/" + sleeppics::MINE + "/";
     std::string rest;
@@ -112,6 +124,47 @@ bool loadSleepPicturesFromList(sleeppics::All& all) {
   return true;
 }
 
+void loadSeriesPictures(sleeppics::All& all, const std::string& series, const std::string& book, const std::string& title) {
+  all = {};
+  all.ebooks.ebooks = true;
+  std::string list;
+  SleepPictureScan scan;
+  if (!Storage.exists(LIST) || !Storage.readFileToString("SPIC", LIST, MAX_LIST, list)) {
+    scan.start();
+    while (!scan.step(100)) delay(1);
+    scan.save();
+    list = std::move(scan.list);
+  }
+  const std::string root = std::string(ROOTS[1]) + "/";
+  // The folder itself is read anew: a page may have been saved a moment ago.
+  scan.start(root + series);
+  while (!scan.step(100)) delay(1);
+  std::string own = std::move(scan.list);
+  for (size_t at = 0; at < list.size();) {
+    const size_t end = std::min(list.find('\n', at), list.size());
+    if (list.compare(at, root.size(), root) == 0 && list.find('/', at + root.size()) >= end &&
+        strcasecmp(sleeppics::parseName(list.substr(at + root.size(), end - at - root.size())).group.c_str(), series.c_str()) == 0) {
+      own.append(list, at, end - at);
+      own += '\n';
+    }
+    at = end + 1;
+  }
+  useSleepPictureList(all, own);
+  if (book.empty()) return;
+  all.ebooks.addEpub(book, title);
+  all.ebooks.arrange();
+}
+
+std::vector<std::string> sleepArtAt(const std::string& series, const std::string& chapter, const std::string& title) {
+  sleeppics::Key place;
+  std::string list;
+  if (!sleeppics::placeIn(chapter, title, place) || !Storage.exists(LIST) ||
+      !Storage.readFileToString("SPIC", LIST, MAX_LIST, list)) {
+    return {};
+  }
+  return sleeppics::artAt(list, series, place);
+}
+
 bool loadSleepPictures(sleeppics::All& all, bool (*stop)()) {
   SleepPictureScan scan;
   scan.start();
@@ -125,11 +178,11 @@ bool loadSleepPictures(sleeppics::All& all, bool (*stop)()) {
   return true;
 }
 
-void SleepPictureScan::start(const bool onlyMine) {
+void SleepPictureScan::start(const std::string& onlyFolder) {
   dir = HalFile();
   folders.clear();
-  if (onlyMine) {
-    folders.push_back(std::string(ROOTS[1]) + "/" + sleeppics::MINE);
+  if (!onlyFolder.empty()) {
+    folders.push_back(onlyFolder);
   } else {
     folders.push_back(ROOTS[1]);
     folders.push_back(ROOTS[0]);

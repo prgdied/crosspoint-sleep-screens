@@ -16,6 +16,7 @@
 #include "XtcReaderBookmarksActivity.h"
 #include "XtcReaderChapterSelectionActivity.h"
 #include "XtcReaderMenuActivity.h"
+#include "activities/home/SleepPicturesActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/MangaPage.h"
@@ -84,6 +85,9 @@ void XtcReaderActivity::openMenu() {
                              case Action::RemoveSleepScreen:
                                removeSleepScreen();
                                break;
+                             case Action::ViewSleepScreens:
+                               viewSleepScreens();
+                               break;
                              case Action::Screenshot: {
                                char path[256];
                                ScreenshotUtil::buildFilename(getScreenshotInfo(), path, sizeof(path));
@@ -99,6 +103,12 @@ void XtcReaderActivity::openMenu() {
                                break;
                            }
                          });
+}
+
+void XtcReaderActivity::viewSleepScreens() {
+  auto pictures = makeUniqueNoThrow<SleepPicturesActivity>(renderer, mappedInput, mangapage::seriesName(xtc->getTitle()));
+  if (!pictures) return;
+  startActivityForResult(std::move(pictures), [this](const ActivityResult&) { openMenu(); });
 }
 
 void XtcReaderActivity::openBookmarks() {

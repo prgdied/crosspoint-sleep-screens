@@ -25,6 +25,7 @@ class XtcReaderActivity final : public ReaderActivity {
   void openMenu();
   void openPercentSelection();
   void openBookmarks();
+  void viewSleepScreens();
   void toggleBookmark();
   void saveSleepScreen(bool light);
   void removeSleepScreen();

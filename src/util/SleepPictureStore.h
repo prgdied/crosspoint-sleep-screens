@@ -16,13 +16,19 @@ bool loadSleepPictures(sleeppics::All& all, bool (*stop)() = nullptr);
 // The same from the list kept since the last time, which takes a moment instead of seconds; false if there is none.
 // My pictures is read anew if that is quick. Follow it up with a SleepPictureScan: other files may have come or gone.
 bool loadSleepPicturesFromList(sleeppics::All& all);
+// Only the pictures of one series (the name of its folder), and the cover of an ebook if one is given. Without the choices.
+// What is chosen for manga covers and for the custom covers of all series, without the pictures.
+sleeppics::Choices loadCoverChoices();
+void loadSeriesPictures(sleeppics::All& all, const std::string& series, const std::string& book, const std::string& title);
+// The covers and chapter art for a place in a series, see sleeppics::artAt(). From the list, so new files may be missing.
+std::vector<std::string> sleepArtAt(const std::string& series, const std::string& chapter, const std::string& title);
 // The pictures in a list, with the choices and ebooks that "all" has already.
 void useSleepPictureList(sleeppics::All& all, const std::string& list);
 
 // Reads the file names bit by bit, so a menu can stay usable meanwhile.
 class SleepPictureScan {
  public:
-  void start(bool onlyMine = false);
+  void start(const std::string& onlyFolder = "");
   bool step(uint32_t ms);  // goes on for about that long; true when everything is read
   bool save() const;       // keeps the list for next time. True if it differs from the one before
   std::string list;        // the path of every picture, one per line

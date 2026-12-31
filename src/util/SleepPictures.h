@@ -21,7 +21,8 @@ inline constexpr char OTHER[] = "Other pictures";  // files without a number in 
 enum class HiddenMode : uint8_t { Off, On };
 // One kind instead of everything that is on, for a while: all choices are kept.
 enum class Only : uint8_t { Nothing, Manga, Ebooks, Saved, Mine, Hidden };
-inline constexpr const char* ONLY_NAMES[] = {"", "manga", "ebooks", "saved pages", "my pictures", "hidden files"};
+inline constexpr const char* ONLY_NAMES[] = {"", "manga", "ebooks", "saved pages", "my pictures", "hidden files"};  // in the choices file
+inline constexpr const char* ONLY_LABELS[] = {"", "manga", "ebooks", "custom covers", "my pictures", "hidden files"};  // on the screen
 
 enum class Rule : uint8_t { All, None, Last, First, Range };
 
@@ -65,6 +66,78 @@ inline Parsed parseName(const std::string& file) {
   return out;
 }
 
+// Where a reader is, from the name of the chapter ("Volume 12", "Chapter 47", "Chapter 1 to 4": its first), or else from the
+// title of the book ("Berserk v12 (ch 70-79)"). False if neither says.
+inline bool placeIn(const std::string& chapter, const std::string& title, Key& out) {
+  std::string low;
+  for (const char c : chapter) low += static_cast<char>(tolower(static_cast<unsigned char>(c)));
+  uint8_t kind = 0;
+  for (const char* word : {"volume ", "chapter "}) {
+    const size_t at = low.find(word), number = at + strlen(word);
+    if (at != std::string::npos && number < low.size() && isdigit(static_cast<unsigned char>(low[number]))) {
+      out = {kind, static_cast<uint32_t>(std::min(strtod(low.c_str() + number, nullptr), 1e7) * 100 + 0.5)};
+      return true;
+    }
+    ++kind;
+  }
+  const Parsed parsed = parseName(title + ".bmp");
+  out = parsed.key;
+  return parsed.labelAt != 0;
+}
+
+// The covers and chapter art that belong to a place in a series: the volume the chapter is in if its picture says so
+// ("v12 (ch 70-79)"), else the art of this chapter or the last before it: of a chapter, or a volume. Never of a later one.
+// list: the paths of all sleep pictures, one per line.
+inline std::vector<std::string> artAt(const std::string& list, const std::string& series, const Key& place) {
+  static constexpr char ROOT[] = "/sleep/";
+  constexpr size_t ROOT_LEN = sizeof(ROOT) - 1;
+  std::vector<std::string> art;
+  uint32_t best = 0;
+  bool volume = false;  // found the volume of a chapter
+  for (size_t at = 0; at < list.size();) {
+    const size_t end = std::min(list.find('\n', at), list.size()), from = at;
+    at = end + 1;
+    // Cheap checks first: there may be thousands.
+    if (list.compare(from, ROOT_LEN, ROOT) != 0 || strncasecmp(list.c_str() + from + ROOT_LEN, series.c_str(), series.size()) != 0) continue;
+    const std::string file = list.substr(from + ROOT_LEN, end - from - ROOT_LEN);
+    if (file.find('/') != std::string::npos) continue;
+    const Parsed parsed = parseName(file);
+    if (parsed.labelAt == 0 || strcasecmp(parsed.group.c_str(), series.c_str()) != 0) continue;
+    bool inVolume = false;
+    uint32_t start = parsed.key.number;  // counted like the place: a volume starts at its first chapter
+    if (parsed.key.kind != place.kind) {
+      const size_t range = file.rfind(" (ch ");
+      if (parsed.key.kind != 0 || range == std::string::npos) continue;
+      char* rest = nullptr;
+      const double first = strtod(file.c_str() + range + 5, &rest);
+      const double last = *rest == '-' ? strtod(rest + 1, nullptr) : first;
+      start = static_cast<uint32_t>(first * 100 + 0.5);
+      inVolume = place.number >= start && place.number < (last + 1) * 100;  // 79.5 is still in "70-79"
+    }
+    if (place.number < start || (volume && !inVolume)) continue;
+    if (art.empty() || (inVolume && !volume) || best < start) {
+      art.clear();
+      best = start;
+    } else if (start < best) {
+      continue;
+    }
+    volume |= inVolume;
+    art.push_back(list.substr(from, end - from));
+  }
+  return art;
+}
+
+// Made with "Create sleep screen": "Berserk v01 p0012 light.bmp" in the folder Berserk. Other files there were added.
+inline bool madeHere(const std::string& file, const std::string& folder) {
+  std::string name = stem(file);
+  static constexpr char LIGHT[] = " light";
+  constexpr size_t LIGHT_LEN = sizeof(LIGHT) - 1;
+  if (name.size() > LIGHT_LEN && name.compare(name.size() - LIGHT_LEN, LIGHT_LEN, LIGHT) == 0) name.resize(name.size() - LIGHT_LEN);
+  const size_t page = name.rfind(" p");
+  return page != std::string::npos && name.size() - page >= 5 && name.find_first_not_of("0123456789", page + 2) == std::string::npos &&
+         strncasecmp(name.c_str(), folder.c_str(), folder.size()) == 0;
+}
+
 // What is chosen for one series. Without an entry everything is on.
 struct Series {
   std::string name;
@@ -80,12 +153,23 @@ struct Series {
 
 struct Choices {
   std::vector<Series> series;
+  bool customOff = false;  // the switch above all custom covers: off hides them, whatever is chosen per series
 
   const Series* find(const std::string& name) const {
     for (const auto& s : series) {
       if (s.name == name) return &s;
     }
     return nullptr;
+  }
+  // The switch of a custom cover: a file in the folder of a series. The same answer as Pool::apply() and All::counts() give.
+  bool customOn(const std::string& folder, const std::string& file) const {
+    if (customOff) return false;
+    for (const auto& s : series) {
+      if (strcasecmp(s.name.c_str(), folder.c_str()) != 0) continue;
+      const auto& others = s.savedOff ? s.plus : s.minus;
+      return s.savedOff == (std::find(others.begin(), others.end(), file) != others.end());
+    }
+    return true;
   }
   Series& get(const std::string& name) {
     for (auto& s : series) {
@@ -164,14 +248,16 @@ struct Picture {
   Key key;
   uint16_t group;
   uint8_t root;  // which folder it is in
-  bool saved;    // made with "Create sleep screen": in a folder named after the series
+  bool saved;    // in a folder named after the series: made with "Create sleep screen", or added from elsewhere
   bool on;
   uint32_t titleAt;  // in Pool::names; 0: the title is in the file name
+  bool made;         // saved, with "Create sleep screen"
 };
 
 struct Group {
   std::string name;
   size_t begin = 0, saved = 0, end = 0;  // covers: begin..saved, saved pages: saved..end
+  size_t made = 0;                       // of the saved pages: added ones saved..made, made here made..end
 };
 
 struct Pool {
@@ -185,17 +271,14 @@ struct Pool {
 
   // folder: "" for a picture right in the sleep folder.
   void add(const std::string& file, const std::string& folder, uint8_t root) {
-    put(folder.empty() ? parseName(file) : Parsed{folder, 0, {}}, file, root, !folder.empty());
+    put(folder.empty() ? parseName(file) : Parsed{folder, 0, {}}, file, root, !folder.empty(),
+        !folder.empty() && madeHere(file, folder));
   }
 
-  // An EPUB on the card. Downloads from Kavita are called "\u2b58 <series> - <title>.epub": those are grouped by series.
-  void addEpub(const std::string& path, const std::string& title) {
-    static constexpr char MARK[] = "\xE2\xAD\x98 ";
-    const std::string file = path.substr(path.rfind('/') + 1);
-    const size_t dash = file.find(" - ");
-    const bool kavita = file.compare(0, sizeof(MARK) - 1, MARK) == 0 && dash != std::string::npos && dash > sizeof(MARK) - 1;
+  // An EPUB on the card. series: see mangapage::bookSeries(); books with the same one are a group.
+  void addEpub(const std::string& path, const std::string& title, const std::string& series = "") {
     const size_t before = pictures.size();
-    put(Parsed{kavita ? file.substr(sizeof(MARK) - 1, dash - sizeof(MARK) + 1) : title, 0, {}}, path, EPUB, false);
+    put(Parsed{series.empty() ? title : series, 0, {}}, path, EPUB, false);
     if (pictures.size() == before) return;
     pictures.back().titleAt = static_cast<uint32_t>(names.size());
     names.append(title.c_str(), title.size() + 1);
@@ -225,7 +308,7 @@ struct Pool {
     names.append(stem(file).c_str(), stem(file).size() + 1);
   }
 
-  void put(const Parsed& parsed, const std::string& file, uint8_t root, bool saved) {
+  void put(const Parsed& parsed, const std::string& file, uint8_t root, bool saved, bool made = false) {
     size_t g = groups.size();
     if (!pictures.empty() && groups[pictures.back().group].name == parsed.group) {
       g = pictures.back().group;
@@ -238,7 +321,7 @@ struct Pool {
       groups.emplace_back();
       groups.back().name = parsed.group;
     }
-    pictures.push_back({static_cast<uint32_t>(names.size()), parsed.key, static_cast<uint16_t>(g), root, saved, true, 0});
+    pictures.push_back({static_cast<uint32_t>(names.size()), parsed.key, static_cast<uint16_t>(g), root, saved, true, 0, made});
     names.append(file.c_str(), file.size() + 1);
   }
 
@@ -264,6 +347,7 @@ struct Pool {
     std::sort(pictures.begin(), pictures.end(), [this](const Picture& a, const Picture& b) {
       if (a.group != b.group) return a.group < b.group;
       if (a.saved != b.saved) return b.saved;
+      if (a.made != b.made) return b.made;
       if (a.key < b.key || b.key < a.key) return a.key < b.key;
       const int c = strcmp(name(a), name(b));
       return c != 0 ? c < 0 : a.root < b.root;
@@ -273,6 +357,8 @@ struct Pool {
       groups[g].begin = at;
       while (at < pictures.size() && pictures[at].group == g && !pictures[at].saved) ++at;
       groups[g].saved = at;
+      while (at < pictures.size() && pictures[at].group == g && !pictures[at].made) ++at;
+      groups[g].made = at;
       while (at < pictures.size() && pictures[at].group == g) ++at;
       groups[g].end = at;
     }
@@ -294,6 +380,16 @@ struct Pool {
       }
       default: return true;
     }
+  }
+
+  // Were single covers chosen that differ from the rule? (Custom covers don't count.)
+  bool coversDiffer(size_t g) const {
+    const Series* s = choices.find(groups[g].name);
+    if (!s || s->off) return false;
+    for (size_t i = groups[g].begin; i < groups[g].saved; ++i) {
+      if (pictures[i].on != byRule(groups[g], s, i)) return true;
+    }
+    return false;
   }
 
   void apply(size_t g) {
@@ -388,10 +484,11 @@ struct Pool {
 
   void setEverything(bool on) {
     choices = {};
+    choices.customOff = !on;
     if (!on) {
       for (const auto& g : groups) {
         Series& s = choices.get(g.name);
-        s.off = s.savedOff = true;
+        s.off = true;
       }
     }
     apply();
@@ -423,13 +520,15 @@ struct Pool {
     const std::string file = name(pictures[i]);
     Series& s = choices.get(groups[g].name);
     for (auto* list : {&s.plus, &s.minus}) list->erase(std::remove(list->begin(), list->end(), file), list->end());
-    const bool saved = pictures[i].saved;
+    const bool saved = pictures[i].saved, made = pictures[i].made;
     pictures.erase(pictures.begin() + i);
     if (!saved) --groups[g].saved;
+    if (!made) --groups[g].made;
     --groups[g].end;
     for (size_t k = g + 1; k < groups.size(); ++k) {
       --groups[k].begin;
       --groups[k].saved;
+      --groups[k].made;
       --groups[k].end;
     }
     if (groups[g].end > groups[g].begin) return apply(g);
@@ -479,7 +578,7 @@ struct Pool {
     if (covers > 0) {
       const size_t on = countOn(group.begin, group.saved);
       const Series* s = choices.find(group.name);
-      const bool singles = s && (!s->plus.empty() || !s->minus.empty());
+      const bool singles = coversDiffer(g);
       if (on == 0) {
         out = "Off";
       } else if (on == covers) {
@@ -503,6 +602,7 @@ struct All {
   // Does this kind of picture count now? (Its own switch comes on top of that.)
   bool counts(const Pool& pool, const bool saved) const {
     const Only kind = &pool == &ebooks ? Only::Ebooks : &pool == &mine ? Only::Mine : &pool == &hidden ? Only::Hidden : saved ? Only::Saved : Only::Manga;
+    if (kind == Only::Saved && pool.choices.customOff) return false;
     return only == Only::Nothing ? kind != Only::Hidden || hiddenMode == HiddenMode::On : only == kind;
   }
   size_t picturesOn() const {
@@ -518,9 +618,11 @@ struct All {
   static constexpr const char* EBOOKS_LINE = "[ebooks]\n";
   static constexpr const char* MINE_LINE = "[pictures]\n";
   static constexpr const char* HIDDEN_LINE = "[hidden]\n";
+  static constexpr const char* CUSTOM_OFF_LINE = "custom\toff\n";
 
   std::string text() const {
     std::string out = only == Only::Nothing ? "" : std::string("only\t") + ONLY_NAMES[static_cast<size_t>(only)] + "\n";
+    if (manga.choices.customOff) out += CUSTOM_OFF_LINE;
     out += manga.choices.text() + EBOOKS_LINE + ebooks.choices.text() + MINE_LINE + mine.choices.text() + HIDDEN_LINE;
     if (hiddenMode == HiddenMode::On) out += "mode\ton\n";
     return out + hidden.choices.text();
@@ -533,6 +635,7 @@ struct All {
     };
     const size_t h = lineAt(HIDDEN_LINE), m = std::min(lineAt(MINE_LINE), h), e = std::min(lineAt(EBOOKS_LINE), m);
     manga.choices.parse(in.substr(0, e));
+    manga.choices.customOff = lineAt(CUSTOM_OFF_LINE) < e;
     ebooks.choices.parse(in.substr(e, m - e));
     mine.choices.parse(in.substr(m, h - m));
     const std::string rest = in.substr(h);

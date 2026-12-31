@@ -1,7 +1,9 @@
 #include "RecentBooksStore.h"
 
 #include <HalStorage.h>
+#include <LibraryFormat.h>
 #include <Logging.h>
+#include <NewBooks.h>
 
 #include <algorithm>
 
@@ -43,6 +45,8 @@ void RecentBooksStore::addBook(const std::string& path, const std::string& title
 
   auto it =
       std::find_if(recentBooks.begin(), recentBooks.end(), [&](const RecentBook& book) { return book.path == path; });
+  library::newBookOpened(library::clixPathHash(path.data(), path.size()),
+                         it == recentBooks.end() ? -1 : static_cast<int>(it - recentBooks.begin()), MAX_RECENT_BOOKS);
   if (it != recentBooks.end()) {
     // Move the existing entry to the front instead of copying it. The reader calls this after its first
     // render, so fresh string buffers would land among reader allocations and outlive them, splitting the

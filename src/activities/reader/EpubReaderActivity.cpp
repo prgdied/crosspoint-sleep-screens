@@ -55,6 +55,7 @@
 #include "SdCardFont.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
+#include "activities/home/SleepPicturesActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/settings/TextSettingsActivity.h"
 #include "clippings/ClippingText.h"
@@ -64,6 +65,7 @@
 #include "sync/SyncEngine.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
+#include "util/MangaPage.h"
 #include "util/ScreenshotUtil.h"
 
 namespace {
@@ -1324,6 +1326,31 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             section.reset();
             requestUpdate();
           });
+      break;
+    }
+    case EpubReaderMenuActivity::MenuAction::VIEW_SLEEP_SCREENS: {
+      {
+        // Free the page's memory as above. The pictures are made for a screen held upright.
+        RenderLock lock;
+        if (section) {
+          rememberCurrentContentOffset();
+          cachedSpineIndex = currentSpineIndex;
+          cachedChapterTotalPageCount = section->pageCount;
+          nextPageNumber = section->currentPage;
+        }
+        section.reset();
+        ReaderUtils::applyOrientation(renderer, CrossPointSettings::ORIENTATION::PORTRAIT);
+      }
+      startActivityForResult(std::make_unique<SleepPicturesActivity>(renderer, mappedInput,
+                                                                     mangapage::bookSeries(epub->getPath()),
+                                                                     epub->getPath(), epub->getTitle()),
+                             [this](const ActivityResult&) {
+                               {
+                                 RenderLock lock;
+                                 ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
+                               }
+                               openReaderMenu();
+                             });
       break;
     }
     case EpubReaderMenuActivity::MenuAction::FOOTNOTES: {

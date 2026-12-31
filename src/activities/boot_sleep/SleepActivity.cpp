@@ -27,6 +27,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "activities/reader/MangaBookmarks.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -699,23 +700,24 @@ bool selectRandomSleepFile(const char* firstDirPath, const char* secondDirPath, 
 
 // Sleeping inside a book: one of the pictures of its series (pages saved from a manga with "Create sleep screen", or your
 // own put in that folder), or "" for the cover. All of
-// them are equally likely; the one shown last time is skipped.
+// them are equally likely; the one shown last time is skipped. art: paths to use instead of the cover.
 template <typename Book>
-std::string pickSeriesSleepPicture(const Book& book, const std::string& series) {
+std::string pickSeriesSleepPicture(const Book& book, const std::string& series, const std::vector<std::string>& art = {}) {
   const std::string dirPath = "/sleep/" + series;
   auto name = makeUniqueNoThrow<char[]>(MAX_SLEEP_FILE_NAME_LEN);
   if (!name) return "";
-  std::vector<std::string> pages = {""};  // "" = the cover
+  std::vector<std::string> pages = art;
+  if (pages.empty()) pages.emplace_back();  // "" = the cover
+  const auto choices = loadCoverChoices();
   {
     auto dir = Storage.open(dirPath.c_str());
-    if (!dir || !dir.isDirectory()) return "";
-    while (pages.size() < 500) {
+    while (dir && dir.isDirectory() && pages.size() < 500) {
       auto file = findNextSleepCandidate(dir, SleepRecentKind::Standard, name.get());
       if (!file) break;
-      if (isValidSleepCandidate(file, name.get())) pages.emplace_back(name.get());
+      if (isValidSleepCandidate(file, name.get()) && choices.customOn(series, name.get())) pages.emplace_back(name.get());
     }
   }
-  if (pages.size() < 2) return "";
+  if (pages.size() < 2) return pages[0];
 
   const std::string lastPath = book.getCachePath() + "/last_sleep.txt";
   std::string last;
@@ -728,7 +730,23 @@ std::string pickSeriesSleepPicture(const Book& book, const std::string& series) 
   const std::string pick = pages[random(static_cast<long>(pages.size()))];
   book.setupCacheDir();
   Storage.writeFile(lastPath.c_str(), pick.empty() ? "-" : pick.c_str());
-  return pick.empty() ? "" : dirPath + "/" + pick;
+  return pick.empty() || pick[0] == '/' ? pick : dirPath + "/" + pick;
+}
+
+// The volume or chapter art for the page a manga was left on.
+std::vector<std::string> artOfCurrentPage(Xtc& book) {
+  uint32_t page = 0;
+  HalFile file;
+  if (Storage.openFileForRead("SLP", book.getCachePath() + "/progress.bin", file)) {
+    uint8_t data[4];
+    if (file.read(data, sizeof(data)) == static_cast<int>(sizeof(data))) {
+      page = data[0] | (data[1] << 8) | (data[2] << 16) | (static_cast<uint32_t>(data[3]) << 24);
+    }
+    file.close();
+  }
+  if (book.getPageCount() > 0) page = std::min(page, book.getPageCount() - 1);  // the end screen comes after the last page
+  const auto* chapter = MangaBookmarks::chapterAt(book, page);
+  return sleepArtAt(mangapage::seriesName(book.getTitle()), chapter ? chapter->name : "", book.getTitle());
 }
 
 bool drawSleepPopupPreservingFrame(GfxRenderer& renderer) {
@@ -846,7 +864,14 @@ void SleepActivity::onEnter() {
       return renderCoverSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM):
       if (APP_STATE.lastSleepFromReader) {
-        return renderCoverSleepScreen();
+        renderCoverSleepScreen();
+        // Files were sent since the list of pictures was made: make it anew now, so new art is found next time.
+        // The button may interrupt this.
+        if (!haveSleepQueue()) {
+          sleeppics::All all;
+          if (loadSleepPictures(all, wakeRequested)) fillSleepQueue(all);
+        }
+        return;
       } else {
         return renderCustomSleepScreen();
       }
@@ -1219,7 +1244,8 @@ void SleepActivity::renderCoverSleepScreen() const {
     }
 
     if (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM) {
-      const std::string page = pickSeriesSleepPicture(lastXtc, mangapage::seriesName(lastXtc.getTitle()));
+      const std::string page =
+          pickSeriesSleepPicture(lastXtc, mangapage::seriesName(lastXtc.getTitle()), artOfCurrentPage(lastXtc));
       if (!page.empty() && renderCustomSleepBmp(page)) return;
     }
 

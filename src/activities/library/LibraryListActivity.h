@@ -1,6 +1,7 @@
 #pragma once
 
 #include <LibraryIndexFile.h>
+#include <NewBooks.h>
 
 #include <cstdint>
 #include <memory>
@@ -135,6 +136,8 @@ class LibraryListActivity final : public UiTabListActivity {
   // read order; the modification-time list follows with those books skipped.
   // Entries below pinnedCount() are store rows; the rest go through rowFor().
   int pinnedCount() const;
+  bool isStoreRow(int entry) const;
+  void placeNewBooks();
   // Setting: the Recent tab lists opened books only.
   bool openedOnly() const;
   const RecentBook* storeBook(int entry) const;
@@ -186,7 +189,12 @@ class LibraryListActivity final : public UiTabListActivity {
   // book is not in the index), and the current-direction rows to skip, sorted
   // ascending, so unpinned entries map to sort rows with a <=10-step walk.
   uint16_t pinnedAscRows[RecentBooksStore::MAX_RECENT_BOOKS] = {};
-  uint16_t overlapRows[RecentBooksStore::MAX_RECENT_BOOKS] = {};
+  // Local addition: the top of Recent. Below pinnedTotal: a store book; from there on: a new book.
+  static constexpr int MAX_PINNED = RecentBooksStore::MAX_RECENT_BOOKS;
+  uint8_t head[MAX_PINNED + library::MAX_NEW_BOOKS] = {};
+  uint8_t headTotal = 0;
+  uint16_t newAscRows[library::MAX_NEW_BOOKS] = {};
+  uint16_t overlapRows[MAX_PINNED + library::MAX_NEW_BOOKS] = {};
   uint8_t pinnedTotal = 0;
   uint8_t overlapCount = 0;
 

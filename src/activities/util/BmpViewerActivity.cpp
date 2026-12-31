@@ -450,6 +450,22 @@ void BmpViewerActivity::loop() {
   if (lookOnly) {
     int x = 0;
     int y = 0;
+    if (neighbor) {
+      const auto swipe = mappedInput.wasSwipe();
+      const bool next = swipe == MappedInputManager::SwipeDir::Left ||
+                        mappedInput.wasReleased(MappedInputManager::Button::Right) ||
+                        mappedInput.wasReleased(MappedInputManager::Button::Down);
+      const bool previous = swipe == MappedInputManager::SwipeDir::Right ||
+                            mappedInput.wasReleased(MappedInputManager::Button::Left) ||
+                            mappedInput.wasReleased(MappedInputManager::Button::Up);
+      if (next || previous) {
+        std::string path = neighbor(next ? 1 : -1);
+        if (path.empty()) return;  // the first or the last one: stay
+        filePath = std::move(path);
+        onEnter();
+        return;
+      }
+    }
     bool leave = mappedInput.wasScreenTapped(x, y);
     for (const auto button : {MappedInputManager::Button::Back, MappedInputManager::Button::Confirm,
                               MappedInputManager::Button::Left, MappedInputManager::Button::Right,

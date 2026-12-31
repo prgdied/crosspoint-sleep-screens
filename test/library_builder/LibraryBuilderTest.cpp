@@ -10,6 +10,7 @@
 #include "Epub.h"
 #include "LibraryBuilder.h"
 #include "LibraryIndexFile.h"
+#include "NewBooks.h"
 
 using namespace library;
 
@@ -680,4 +681,70 @@ TEST_F(LibraryBuilderTest, SortAllocationFailureProducesValidDegradedIndex) {
   LibraryIndexFile index;
   ASSERT_TRUE(index.open(INDEX));
   EXPECT_EQ(index.bookCount(), 513);
+}
+
+namespace {
+std::vector<std::pair<std::string, int>> newBooks(const std::vector<std::string>& paths) {
+  NewBook books[MAX_NEW_BOOKS];
+  const size_t count = readNewBooks(books);
+  std::vector<std::pair<std::string, int>> result;
+  for (size_t i = 0; i < count; ++i) {
+    std::string name = "?";
+    for (const auto& path : paths) {
+      if (clixPathHash(path.data(), path.size()) == books[i].pathHash) name = path;
+    }
+    result.emplace_back(name, static_cast<int>(books[i].below));
+  }
+  return result;
+}
+void open(const std::string& path, const int position) { newBookOpened(clixPathHash(path.data(), path.size()), position, 10); }
+using Books = std::vector<std::pair<std::string, int>>;
+}  // namespace
+
+TEST_F(LibraryBuilderTest, RemembersNewBooksUntilTheyAreOpened) {
+  const std::vector<std::string> all = {"/a.epub", "/b.epub", "/M/c.xtch", "/M/d.xtch", "/e.epub"};
+  initial();
+  EXPECT_EQ(newBooks(all), Books{});  // everything is new the first time
+  fake::add("/M/c.xtch", "ccccc");
+  fake::add("/M/d.xtch", "dddddd");
+  initial();
+  EXPECT_EQ(newBooks(all), (Books{{"/M/d.xtch", 0}, {"/M/c.xtch", 0}}));
+  initial();
+  EXPECT_EQ(newBooks(all).size(), 2u);
+  open("/a.epub", 0);  // comes before both now
+  open("/a.epub", 0);  // again: no change
+  EXPECT_EQ(newBooks(all), (Books{{"/M/d.xtch", 1}, {"/M/c.xtch", 1}}));
+  fake::add("/e.epub", "eeeeeee");
+  initial();
+  EXPECT_EQ(newBooks(all), (Books{{"/e.epub", 0}, {"/M/d.xtch", 1}, {"/M/c.xtch", 1}}));
+  open("/M/d.xtch", -1);
+  EXPECT_EQ(newBooks(all), (Books{{"/e.epub", 1}, {"/M/c.xtch", 2}}));
+  for (int i = 0; i < 8; ++i) open("/other" + std::to_string(i), -1);
+  EXPECT_EQ(newBooks(all), (Books{{"/e.epub", 9}}));  // ten others opened since: no longer on top
+  open("/e.epub", -1);
+  EXPECT_EQ(newBooks(all), Books{});
+}
+
+TEST_F(LibraryBuilderTest, RenamedBooksAreNotNewAndTheListIsLimited) {
+  fake::add("/long name.epub", "a size of its own");
+  initial();
+  fake::files.erase("/long name.epub");
+  fake::add("/short.epub", "a size of its own");
+  initial();
+  NewBook books[MAX_NEW_BOOKS];
+  EXPECT_EQ(readNewBooks(books), 0u);
+  for (unsigned i = 0; i < 40; ++i) fake::add("/" + numbered("n", i) + ".epub", std::string(100 + i, 'x'));
+  initial();
+  EXPECT_EQ(readNewBooks(books), MAX_NEW_BOOKS);
+}
+
+TEST(NewBooksTest, PlacesThemBetweenTheOpenedOnes) {
+  const NewBook books[] = {{1, 0}, {2, 1}, {3, 1}, {4, 7}};
+  const bool show[] = {true, true, false, true};
+  uint8_t out[8];
+  ASSERT_EQ(placeNewBooks(books, show, 4, 3, out), 6u);
+  EXPECT_EQ(std::vector<int>(out, out + 6), (std::vector<int>{3, 0, 4, 1, 2, 6}));
+  ASSERT_EQ(placeNewBooks(books, show, 4, 0, out), 3u);
+  EXPECT_EQ(std::vector<int>(out, out + 3), (std::vector<int>{0, 1, 3}));
+  EXPECT_EQ(placeNewBooks(books, show, 0, 3, out), 3u);
 }

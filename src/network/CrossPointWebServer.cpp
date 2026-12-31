@@ -1351,6 +1351,9 @@ void CrossPointWebServer::handleRename() const {
 
   if (success) {
     sleepImageChanged(newPath.c_str());
+    if (library::isLibraryBookFile(itemPath.c_str()) || library::isLibraryBookFile(newPath.c_str())) {
+      library::markLibraryIndexDirty();
+    }
     LOG_DBG("WEB", "Renamed file: %s -> %s", itemPath.c_str(), newPath.c_str());
     server->send(200, "text/plain", "Renamed successfully");
   } else {
@@ -1450,6 +1453,9 @@ void CrossPointWebServer::handleMove() const {
 
   if (success) {
     sleepImageChanged(newPath.c_str());
+    if (library::isLibraryBookFile(itemPath.c_str()) || library::isLibraryBookFile(newPath.c_str())) {
+      library::markLibraryIndexDirty();
+    }
     LOG_DBG("WEB", "Moved file: %s -> %s", itemPath.c_str(), newPath.c_str());
     server->send(200, "text/plain", "Moved successfully");
   } else {
@@ -1559,6 +1565,7 @@ void CrossPointWebServer::handleDelete() const {
       // It's a file (or couldn't open as dir) — remove file
       if (f) f.close();
       success = removeBookFile(itemPath.c_str());
+      if (success && library::isLibraryBookFile(itemPath.c_str())) library::markLibraryIndexDirty();
     }
 
     if (!success) {

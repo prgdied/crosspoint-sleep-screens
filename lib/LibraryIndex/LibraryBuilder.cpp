@@ -17,6 +17,7 @@
 
 #include "LibraryIndexFile.h"
 #include "LibraryText.h"
+#include "NewBooks.h"
 
 namespace library {
 namespace {
@@ -1281,6 +1282,9 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
     Storage.remove(folderStagePath.c_str());
     return false;
   }
+  // Local addition: the last books found that the previous index did not know.
+  uint64_t newest[MAX_NEW_BOOKS] = {};
+  size_t newCount = 0;
   if (st.books > 0) {
     if (priorList) std::sort(priorList.get(), priorList.get() + priorCount, priorSizeLess);
     // A stage that cannot be read back fails the BUILD, it does not degrade.
@@ -1329,6 +1333,14 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
       } else {
         resolvedFirstSeen[i] = st.nextFirstSeen++;
         stats.added++;
+        uint64_t pathHash = 0;
+        if (priorCount > 0 &&
+            read.seekSet(static_cast<uint64_t>(i) * STAGE_STRIDE + offsetof(StagedEntry, pathHash)) &&
+            read.read(reinterpret_cast<uint8_t*>(&pathHash), sizeof(pathHash)) == static_cast<int>(sizeof(pathHash))) {
+          std::copy_backward(newest, newest + MAX_NEW_BOOKS - 1, newest + MAX_NEW_BOOKS);
+          newest[0] = pathHash;
+          newCount = std::min(newCount + 1, MAX_NEW_BOOKS);
+        }
       }
     }
     if (!read.close()) {
@@ -1438,7 +1450,10 @@ bool buildLibraryIndex(const char* rootPath, BuildStats& stats, const bool readM
           static_cast<unsigned>(stats.parsed), static_cast<unsigned>(stats.metadataReused),
           static_cast<unsigned>(stats.indexReplaced), static_cast<unsigned>(stats.duplicatesDropped),
           static_cast<unsigned>(stats.unreadableSkipped), static_cast<unsigned>(stats.walkMs));
-  if (ok) clearLibraryIndexDirty();
+  if (ok) {
+    addNewBooks(newest, newCount);
+    clearLibraryIndexDirty();
+  }
   return ok;
 }
 

@@ -14,6 +14,7 @@ class XtcReaderMenuActivity final : public UiListActivity {
     SleepScreen,
     SleepScreenLight,
     RemoveSleepScreen,
+    ViewSleepScreens,
     Screenshot,
     Percent,
     Home
@@ -33,7 +34,7 @@ class XtcReaderMenuActivity final : public UiListActivity {
   XtcReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string title, const Page& page);
 
  private:
-  static constexpr int MAX_ROWS = 8;
+  static constexpr int MAX_ROWS = 9;
   std::string title;
   std::string progress;
   freeink::ui::ListItem rows[MAX_ROWS]{};

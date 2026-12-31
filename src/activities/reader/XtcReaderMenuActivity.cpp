@@ -25,8 +25,9 @@ XtcReaderMenuActivity::XtcReaderMenuActivity(GfxRenderer& renderer, MappedInputM
     if (!page.sleepSavedLight) {
       add(Action::SleepScreenLight, saved ? "Change to lighter sleep screen" : "Create lighter sleep screen");
     }
-    add(Action::Screenshot, tr(STR_SCREENSHOT_BUTTON));
   }
+  add(Action::ViewSleepScreens, tr(STR_VIEW_SLEEP_SCREENS));
+  if (page.isPage) add(Action::Screenshot, tr(STR_SCREENSHOT_BUTTON));
   add(Action::Percent, tr(STR_GO_TO_PERCENT));
   add(Action::Home, tr(STR_GO_HOME_BUTTON));
 }

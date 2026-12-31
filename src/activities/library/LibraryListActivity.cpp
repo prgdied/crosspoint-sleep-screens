@@ -157,7 +157,12 @@ int LibraryListActivity::selectedEntry() const {
 int LibraryListActivity::pinnedCount() const {
   if (openedOnly()) return pinnedTotal;
   if (activeTabIndex != RECENT_TAB || !query.empty() || !isDescending(sortOrder)) return 0;
-  return pinnedTotal;
+  return headTotal;
+}
+
+// Local addition: the pinned rows are the recently opened books, with the books added since then in between.
+bool LibraryListActivity::isStoreRow(const int entry) const {
+  return entry >= 0 && entry < pinnedCount() && (openedOnly() || head[entry] < pinnedTotal);
 }
 
 // With the setting on, the unfiltered Recent tab is the store alone, in either
@@ -170,6 +175,7 @@ bool LibraryListActivity::openedOnly() const {
 const RecentBook* LibraryListActivity::storeBook(const int entry) const {
   const auto& books = RECENT_BOOKS.getBooks();
   const int count = std::min(static_cast<int>(books.size()), static_cast<int>(pinnedTotal));
+  if (!openedOnly()) return isStoreRow(entry) && head[entry] < count ? &books[head[entry]] : nullptr;
   if (entry < 0 || entry >= count) return nullptr;
   return &books[static_cast<size_t>(isDescending(sortOrder) ? entry : count - 1 - entry)];
 }
@@ -198,7 +204,24 @@ void LibraryListActivity::resolvePinned() {
       pinnedTotal = 0;
     }
   }
+  placeNewBooks();
   refreshOverlap();
+}
+
+// Each new book goes below the books that were opened after it was added.
+void LibraryListActivity::placeNewBooks() {
+  library::NewBook added[library::MAX_NEW_BOOKS];
+  uint8_t count = static_cast<uint8_t>(index.isOpen() ? library::readNewBooks(added) : 0);
+  library::BookIdentity identities[library::MAX_NEW_BOOKS] = {};
+  for (int i = 0; i < count; i++) identities[i].pathHash = added[i].pathHash;
+  if (count > 0 && !index.recentRowsFor(identities, count, newAscRows)) count = 0;
+  bool show[library::MAX_NEW_BOOKS] = {};
+  for (int i = 0; i < count; i++) {
+    // Not one that is off the card, or that is there as an opened book.
+    show[i] = newAscRows[i] != 0xFFFF &&
+              std::find(pinnedAscRows, pinnedAscRows + pinnedTotal, newAscRows[i]) == pinnedAscRows + pinnedTotal;
+  }
+  headTotal = static_cast<uint8_t>(library::placeNewBooks(added, show, count, pinnedTotal, head));
 }
 
 void LibraryListActivity::refreshOverlap() {
@@ -210,12 +233,17 @@ void LibraryListActivity::refreshOverlap() {
         isDescending(sortOrder) ? static_cast<uint16_t>(total - 1 - pinnedAscRows[i]) : pinnedAscRows[i];
     overlapRows[overlapCount++] = row;
   }
+  for (int i = 0; i < headTotal; i++) {
+    if (head[i] < pinnedTotal) continue;
+    const uint16_t ascending = newAscRows[head[i] - pinnedTotal];
+    overlapRows[overlapCount++] = isDescending(sortOrder) ? static_cast<uint16_t>(total - 1 - ascending) : ascending;
+  }
   std::sort(overlapRows, overlapRows + overlapCount);
 }
 
 void LibraryListActivity::openSelectedBook() {
   std::string path;
-  if (selectedEntry() < pinnedCount()) {
+  if (isStoreRow(selectedEntry())) {
     const RecentBook* book = storeBook(selectedEntry());
     if (!book) return;
     path = book->path;
@@ -277,7 +305,7 @@ void LibraryListActivity::showRecentBookOptions(const int entry) {
 
   std::string path;
   std::string title;
-  const bool isStoreRow = entry < pinnedCount();
+  const bool isStoreRow = this->isStoreRow(entry);
   if (isStoreRow) {
     const RecentBook* book = storeBook(entry);
     if (!book) return;
@@ -331,7 +359,7 @@ void LibraryListActivity::showRecentBookOptions(const int entry) {
 #if FREEINK_CAP_TOUCH
 void LibraryListActivity::swipeDelete(const int entry) {
   activeNav().selected = entry + 1;
-  if (isRecentSort(sortOrder) && entry < pinnedCount()) {
+  if (isRecentSort(sortOrder) && isStoreRow(entry)) {
     const RecentBook* book = storeBook(entry);
     if (book) promptDeleteBookByPath(book->path, book->title);
   } else {
@@ -545,6 +573,9 @@ int LibraryListActivity::rowFor(const int entry) const {
   }
   const int pinned = pinnedCount();
   if (pinned == 0) return entry;
+  if (entry < pinned && head[entry] >= pinnedTotal) {
+    return static_cast<int>(index.bookCount()) - 1 - newAscRows[head[entry] - pinnedTotal];
+  }
   int row = entry - pinned;
   for (int i = 0; i < overlapCount; i++) {
     if (overlapRows[i] <= row) row++;
@@ -725,7 +756,7 @@ bool LibraryListActivity::rowTextFor(const int entry, std::string& title, std::s
   title.clear();
   author.clear();
   if (fileName) fileName->clear();
-  if (entry < pinnedCount()) {
+  if (isStoreRow(entry)) {
     const RecentBook* book = storeBook(entry);
     if (!book) return false;
     title = book->title;
