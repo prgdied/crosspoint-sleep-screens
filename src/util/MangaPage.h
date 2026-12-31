@@ -58,7 +58,8 @@ inline std::string seriesName(const std::string& title) {
 }
 
 // The same for an ebook, from its file name alone, so other programs can tell without opening it:
-// "\u2b58 Red Rising - Golden Son.epub" (a download from Kavita, the mark says how far it is read) -> "Red Rising",
+// "\u2b58 Red Rising - Golden Son.epub" (a download from Kavita, the mark says how far it is read) -> "Red Rising", also with
+// "Pierce Brown - " in front of the mark,
 // "014_little_women.epub" -> "Little Women", anything else -> the name as it is.
 inline std::string bookSeries(const std::string& path) {
   static constexpr const char* MARKS[] = {"\xE2\xAD\x98 ", "\xE2\x97\x94 ", "\xE2\x97\x91 ", "\xE2\x97\x95 ", "\xE2\xAC\xA4 "};
@@ -66,8 +67,10 @@ inline std::string bookSeries(const std::string& path) {
   const size_t dot = name.rfind('.');
   if (dot != std::string::npos && dot > 0) name.resize(dot);
   for (const char* mark : MARKS) {
-    if (name.compare(0, strlen(mark), mark) != 0) continue;
-    name.erase(0, strlen(mark));
+    size_t at = name.find(mark);
+    while (at != std::string::npos && at != 0 && (at < 3 || name.compare(at - 3, 3, " - ") != 0)) at = name.find(mark, at + 1);
+    if (at == std::string::npos) continue;
+    name.erase(0, at + strlen(mark));
     const size_t dash = name.find(" - ");
     if (dash != std::string::npos && dash > 0) name.resize(dash);
     return cleanName(name);
